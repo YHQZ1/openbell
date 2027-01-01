@@ -253,9 +253,16 @@ fn how_long_a_change_takes_and_how_many_viewers_can_watch() {
     exchange
         .arg("--config")
         .arg(&config)
-        .arg("--log")
-        .arg(folder.path().join("exchange.log"))
-        .args(["--port", &ports[0], "--feed-port", &ports[1]]);
+        .arg("--logs")
+        .arg(folder.path())
+        .args([
+            "--port",
+            &ports[0],
+            "--feed-port",
+            &ports[1],
+            "--door-port",
+            "0",
+        ]);
     let _exchange = start_exchange(exchange);
     let _bots = Running(
         Command::new(bots_program)

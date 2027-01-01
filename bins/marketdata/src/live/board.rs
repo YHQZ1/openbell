@@ -29,6 +29,7 @@ pub struct Board {
     pub(super) reason: Option<String>,
     pub(super) date: Option<String>,
     pub(super) boundaries: u64,
+    pub(super) days: u64,
     behind: u64,
     trades: u64,
     unreadable: u64,
@@ -38,6 +39,18 @@ pub struct Board {
 }
 
 impl Board {
+    pub fn new_day(&mut self) {
+        *self = Self {
+            state: self.state,
+            states: self.states,
+            listings: self.listings + 1,
+            boundaries: self.boundaries,
+            trades: self.trades,
+            days: self.days + 1,
+            ..Self::default()
+        };
+    }
+
     pub fn joined(&mut self, session: &[u8], behind: u64, now: Duration) {
         self.date = session_date(session);
         self.behind = behind;
@@ -72,6 +85,7 @@ impl Board {
             date: self.date.take(),
             states: self.states,
             listings: self.listings + 1,
+            days: self.days,
             ..Self::default()
         };
         self.change_to(FeedState::Broken);

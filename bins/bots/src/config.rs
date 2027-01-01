@@ -18,6 +18,7 @@ const UNITS_IN_A_DOLLAR: u64 = 10_000;
 const PASSWORD_LENGTH: usize = 10;
 const PASSWORD_LETTERS: &[u8] = b"abcdefghijkmnpqrstuvwxyz23456789";
 const FEED_USERNAME: &str = "feed";
+const DOOR_USERNAME: &str = "web";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -66,6 +67,8 @@ pub struct ExchangeConfig {
     pub stocks: Vec<String>,
     pub accounts: Vec<Account>,
     pub feed: Login,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub door: Option<Login>,
 }
 
 #[derive(Debug)]
@@ -153,6 +156,10 @@ impl ExchangeConfig {
                 username: FEED_USERNAME.into(),
                 password: password()?,
             },
+            door: Some(Login {
+                username: DOOR_USERNAME.into(),
+                password: password()?,
+            }),
         })
     }
 

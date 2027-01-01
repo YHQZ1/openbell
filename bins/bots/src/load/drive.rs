@@ -19,6 +19,7 @@ use crate::portfolio::Portfolio;
 use crate::rng::Rng;
 use openbell_client::{Connection, Heard as Packet, Login, send};
 
+const DAY: &str = "20270104";
 const STOCKS: [&str; 4] = ["LOADA", "LOADB", "LOADC", "LOADD"];
 const DOLLARS: u64 = 1_000_000_000;
 const SHARES: u64 = 100_000_000;
@@ -97,7 +98,7 @@ pub(crate) fn measure(settings: &Settings) -> Result<Measurement, LoadError> {
     let config = config(settings.clients)?;
     std::fs::create_dir_all(&settings.folder)?;
     let path = settings.folder.join("exchange.json");
-    let log = settings.folder.join("exchange.log");
+    let log = settings.folder.join(format!("{DAY}.log"));
     for old in [&path, &log] {
         match std::fs::remove_file(old) {
             Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error.into()),
@@ -107,7 +108,14 @@ pub(crate) fn measure(settings: &Settings) -> Result<Measurement, LoadError> {
     config
         .write_new(&path)
         .map_err(|error| LoadError(error.to_string()))?;
-    let mut exchange = Exchange::start(&settings.exchange, &path, &log, (0, 0), None)?;
+    let noon = format!("{DAY}T120000");
+    let mut exchange = Exchange::start(
+        &settings.exchange,
+        &path,
+        &settings.folder,
+        (0, 0),
+        Some(&noon),
+    )?;
 
     let progress = Progress {
         clients_answered: AtomicU32::new(0),
@@ -236,6 +244,7 @@ fn config(clients: u32) -> Result<ExchangeConfig, LoadError> {
             username: "feed".into(),
             password: password()?,
         },
+        door: None,
     })
 }
 

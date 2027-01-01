@@ -148,6 +148,8 @@ fn account() -> impl Strategy<Value = Account> {
         30 => Just(2),
         30 => Just(3),
         4 => Just(4),
+        12 => Just(5),
+        12 => Just(6),
         1 => Just(9),
     ]
     .prop_map(Account)
@@ -241,6 +243,8 @@ fn setup() -> impl Strategy<Value = Command> {
             }
         }),
         4 => account().prop_map(|account| Command::OpenAccount { account }),
+        12 => (account(), cash_amount())
+            .prop_map(|(account, amount)| Command::Join { account, amount }),
         4 => symbol()
             .prop_filter("never added", |&symbol| symbol != NEVER_ADDED)
             .prop_map(|symbol| Command::AddStock { symbol }),

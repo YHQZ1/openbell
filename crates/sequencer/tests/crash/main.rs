@@ -7,7 +7,7 @@ use std::io::ErrorKind;
 use std::path::Path;
 
 use common::{HEADER, Written, append, read};
-use openbell_sequencer::{Disk, DiskFile, Error, Log};
+use openbell_sequencer::{Disk, DiskFile, Entry, Error, Log};
 use pretend::{Fault, PretendDisk, PretendFile};
 use proptest::prelude::*;
 use random::Random;
@@ -209,6 +209,54 @@ fn creation_can_fail_at_any_step_and_be_run_again() {
                 drop(log);
                 disk.power_failure(&mut Random::new(seed));
                 assert_eq!(read(&open(&disk).unwrap()), written);
+            }
+        }
+    }
+}
+
+fn opening() -> Vec<(u64, Vec<u8>)> {
+    (1..=3)
+        .map(|number: u8| (u64::from(number), vec![number; 60_000]))
+        .chain((0..80).map(|number: u8| (4, vec![number; 60_000])))
+        .collect()
+}
+
+fn create_with_opening(disk: &PretendDisk) -> Result<Log<PretendFile>, Error> {
+    let opening = opening();
+    let entries: Vec<Entry<'_>> = opening
+        .iter()
+        .map(|(time, bytes)| Entry { time: *time, bytes })
+        .collect();
+    Log::create_with_on(disk, path(), HEADER, &entries)
+}
+
+#[test]
+fn a_log_created_with_an_opening_has_all_of_it_or_does_not_exist() {
+    let whole: Vec<Written> = (1..)
+        .zip(opening())
+        .map(|(number, (time, bytes))| (number, time, bytes))
+        .collect();
+    let steps = operations_of(
+        |disk| drop(create_with_opening(disk).unwrap()),
+        &PretendDisk::default(),
+    );
+    assert_eq!(steps, 10);
+    for step in 1..=steps {
+        for fault in [Fault::Error, Fault::ProcessDies, Fault::PowerFails] {
+            for seed in 0..SEEDS / 4 {
+                let disk = PretendDisk::default();
+                disk.fail_after(step, fault);
+                assert!(create_with_opening(&disk).is_err(), "step {step}");
+                disk.restart(&mut Random::new(seed));
+                match open(&disk) {
+                    Ok(log) => assert_eq!(read(&log), whole, "step {step} {fault:?} seed {seed}"),
+                    Err(Error::Io(error)) if error.kind() == ErrorKind::NotFound => {
+                        drop(create_with_opening(&disk).unwrap());
+                        disk.power_failure(&mut Random::new(seed));
+                        assert_eq!(read(&open(&disk).unwrap()), whole);
+                    }
+                    Err(error) => panic!("step {step} {fault:?} seed {seed}: {error}"),
+                }
             }
         }
     }

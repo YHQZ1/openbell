@@ -11,8 +11,8 @@ use openbell_protocol::ouch::{Inbound, Outbound, TimeInForce};
 use openbell_protocol::soup::ClientPacket;
 
 use crate::common::{
-    BINARY, Client, Exchange, FEED, Home, USERS, assert_nothing_made_or_lost, assert_same_books,
-    cancel, decode_replies, encode, enter, next_message, rebuild, replace,
+    BINARY, Client, Exchange, FEED, Home, States, USERS, assert_nothing_made_or_lost,
+    assert_same_books, cancel, decode_replies, encode, enter, next_message, rebuild, replace,
 };
 
 const ROUNDS: u64 = 6;
@@ -20,10 +20,10 @@ const ROUNDS_PER_LOG: u64 = 8;
 const LONGEST_LOAD_MS: u64 = 250;
 const RESENT: usize = 40;
 
-struct Random(u64);
+pub(crate) struct Random(pub(crate) u64);
 
 impl Random {
-    fn below(&mut self, limit: u64) -> u64 {
+    pub(crate) fn below(&mut self, limit: u64) -> u64 {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 7;
         self.0 ^= self.0 << 17;
@@ -109,14 +109,14 @@ fn send_until_cut_off(socket: TcpStream, mut random: Random, mut trader: Trader)
 struct World {
     traders: [Trader; 3],
     feed: Vec<Vec<u8>>,
-    states: BTreeMap<u64, String>,
+    states: States,
 }
 
 impl World {
     fn check_states(&mut self, exchange: &Exchange) {
         for (number, state) in exchange.states() {
             let before = self.states.entry(number).or_insert_with(|| state.clone());
-            assert_eq!(*before, state, "message {number} gave another state");
+            assert_eq!(*before, state, "message {number:?} gave another state");
         }
     }
 
@@ -241,7 +241,7 @@ fn kill_during_start_up(home: &Home, random: &mut Random) {
     starting.wait().unwrap();
 }
 
-fn setting(name: &str) -> Option<u64> {
+pub(crate) fn setting(name: &str) -> Option<u64> {
     std::env::var(name).ok().map(|text| text.parse().unwrap())
 }
 

@@ -98,10 +98,11 @@ A batch is one write followed by one sync. `append` returns only after the sync 
 
 1. Write the header to `<name>.new`, with that file locked.
 2. Sync it.
-3. Rename it to `<name>`.
-4. Sync the folder, so that the new name survives a power failure.
+3. Write the first entries, if the caller gives any, as ordinary batches. More than `MAX_BATCH` takes several.
+4. Rename it to `<name>`.
+5. Sync the folder, so that the new name survives a power failure.
 
-So `<name>` is either missing or has a complete header. A leftover `<name>.new` is from a creation that did not finish, and the next creation overwrites it. Creating never replaces an existing log. The folder must already exist.
+So `<name>` is either missing or has a complete header and all its first entries. The exchange uses this for the opening of a [new trading day](code-guide.md#a-new-trading-day), which must be there whole or not at all. A leftover `<name>.new` is from a creation that did not finish, and the next creation overwrites it. Creating never replaces an existing log. The folder must already exist.
 
 ## One program at a time
 

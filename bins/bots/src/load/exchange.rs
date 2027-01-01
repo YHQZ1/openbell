@@ -24,21 +24,19 @@ impl Exchange {
     pub fn start(
         program: &Path,
         config: &Path,
-        log: &Path,
+        logs: &Path,
         ports: (u16, u16),
-        day: Option<u32>,
+        now: Option<&str>,
     ) -> Result<Self, LoadError> {
         let mut process = Command::new(program)
             .arg("--config")
             .arg(config)
-            .arg("--log")
-            .arg(log)
+            .arg("--logs")
+            .arg(logs)
             .args(["--port", &ports.0.to_string()])
             .args(["--feed-port", &ports.1.to_string()])
-            .args(
-                day.into_iter()
-                    .flat_map(|day| ["--day".to_owned(), day.to_string()]),
-            )
+            .args(["--door-port", "0"])
+            .args(now.into_iter().flat_map(|now| ["--now", now]))
             .stdout(Stdio::piped())
             .spawn()
             .map_err(|error| LoadError(format!("cannot start {}: {error}", program.display())))?;
@@ -49,7 +47,7 @@ impl Exchange {
             orders: nowhere,
             feed: nowhere,
             day: 0,
-            log: log.to_path_buf(),
+            log: PathBuf::new(),
         };
         let failed = || LoadError("the exchange did not start".into());
         let mut lines = BufReader::new(output.ok_or_else(failed)?).lines();
@@ -61,6 +59,7 @@ impl Exchange {
                 exchange.feed = address.parse().map_err(|_| failed())?;
             } else if let Some(day) = line.strip_prefix("session OB") {
                 exchange.day = day.parse().map_err(|_| failed())?;
+                exchange.log = logs.join(format!("{day}.log"));
                 thread::spawn(move || lines.for_each(drop));
                 return Ok(exchange);
             }

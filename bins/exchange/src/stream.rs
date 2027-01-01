@@ -10,6 +10,7 @@ const MOST_BYTES_AT_ONCE: usize = 64 * 1024;
 struct History {
     packets: Vec<u8>,
     ends: Vec<usize>,
+    ended: bool,
     closed: bool,
 }
 
@@ -22,6 +23,7 @@ pub(crate) struct Stream {
 pub(crate) enum Taken {
     Messages(u64),
     Nothing,
+    End,
     Stop,
 }
 
@@ -38,6 +40,15 @@ impl Stream {
     pub(crate) fn announce(&self) {
         let _history = self.lock();
         self.changed.notify_all();
+    }
+
+    pub(crate) fn end(&self) {
+        self.lock().ended = true;
+        self.changed.notify_all();
+    }
+
+    pub(crate) fn is_ended(&self) -> bool {
+        self.lock().ended
     }
 
     pub(crate) fn close(&self) {
@@ -60,14 +71,21 @@ impl Stream {
         let (history, _timeout) = self
             .changed
             .wait_timeout_while(self.lock(), wait, |history| {
-                history.ends.len() <= first && !history.closed && !gone.load(Ordering::SeqCst)
+                history.ends.len() <= first
+                    && !history.ended
+                    && !history.closed
+                    && !gone.load(Ordering::SeqCst)
             })
             .unwrap_or_else(PoisonError::into_inner);
         if history.closed || gone.load(Ordering::SeqCst) {
             return Taken::Stop;
         }
         if history.ends.len() <= first {
-            return Taken::Nothing;
+            return if history.ended {
+                Taken::End
+            } else {
+                Taken::Nothing
+            };
         }
         let start = first
             .checked_sub(1)

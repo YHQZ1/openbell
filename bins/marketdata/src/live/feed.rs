@@ -38,6 +38,10 @@ impl Live {
     fn hear(&self, news: News, socket: &Mutex<Option<TcpStream>>) {
         let now = self.started.elapsed();
         match news {
+            News::NewDay => {
+                say("a new trading day has started");
+                lock(&self.board).new_day();
+            }
             News::Joined {
                 socket: joined,
                 session,

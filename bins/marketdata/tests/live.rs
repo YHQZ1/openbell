@@ -392,3 +392,54 @@ fn an_exchange_with_nothing_to_catch_up_on_is_live_at_once() {
     assert_eq!(feed_state(&messages), Some(FeedState::Live));
     assert_eq!(messages[0], Outgoing::Hello { date: None });
 }
+
+#[test]
+fn a_viewer_follows_the_chosen_stock_into_a_new_day() {
+    let mut board = live();
+    let mut watcher = watching(&mut board, "MSFT", 0);
+    hear(&mut board, 10, execute(1, FOUR + MILLI, 2, 100));
+    watcher.messages(&mut board, ms(3_000));
+
+    board.lost(ms(3_000));
+    board.new_day();
+    board.joined(b"OB20270103", 4, ms(3_100));
+    hear(&mut board, 3_100, directory(1, FOUR, "MSFT"));
+    let catching_up = watcher.messages(&mut board, ms(3_100));
+    assert_eq!(feed_state(&catching_up), Some(FeedState::CatchingUp));
+    assert!(update(&catching_up).samples.is_empty());
+    assert!(update(&catching_up).bids.is_empty());
+    assert!(
+        !catching_up
+            .iter()
+            .any(|message| matches!(message, Outgoing::Stock { .. }))
+    );
+
+    for message in [
+        directory(2, FOUR, "AAPL"),
+        add(1, FOUR, 1, b'B', 700, 1_999_900),
+        add(2, FOUR, 2, b'S', 300, 2_000_100),
+    ] {
+        hear(&mut board, 3_200, message);
+    }
+    let messages = watcher.messages(&mut board, ms(3_200));
+    assert_eq!(instruments(&messages).unwrap(), ["AAPL", "MSFT"]);
+    assert!(trade_times(&messages).is_empty());
+    let shown = update(&messages);
+    assert_eq!(shown.symbol.as_deref(), Some("MSFT"));
+    assert_eq!(shown.bids, [(1_999_900, 700)]);
+    assert!(shown.asks.is_empty());
+    assert_eq!(shown.last, None);
+}
+
+#[test]
+fn a_chosen_stock_that_is_gone_on_the_new_day_is_shown_empty() {
+    let mut board = live();
+    let mut watcher = watching(&mut board, "MSFT", 0);
+    board.new_day();
+    board.joined(b"OB20270103", 2, ms(100));
+    hear(&mut board, 100, directory(1, FOUR, "AAPL"));
+    hear(&mut board, 100, add(1, FOUR, 1, b'B', 700, 1_999_900));
+    let messages = watcher.messages(&mut board, ms(100));
+    assert!(trade_times(&messages).is_empty());
+    assert!(update(&messages).bids.is_empty());
+}

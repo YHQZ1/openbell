@@ -27,7 +27,8 @@ Three promises, each of which has to be proven by a test before it is claimed he
 | Market data service: sends the terminal our exchange's live feed, or plays a recorded file with pause, restart and 1x, 10x or 100x speed | Working |
 | Exchange: takes orders over OUCH, saves each one before acting on it, matches them, moves cash and shares, and publishes an ITCH feed. After being killed it restarts from its log with the same state | Working on one machine |
 | Trading bots: market makers and takers that log in over OUCH and trade five invented stocks with each other | Working, on that exchange |
-| Web service: GitHub login, buying and selling, portfolios and keys for people's own bots | Built, without pages. Tested only against a pretend GitHub and a pretend exchange |
+| Web service: GitHub login, buying and selling, portfolios and keys for people's own bots | Built, without pages. Tested with the real exchange and a pretend GitHub |
+| New trading day at midnight, keeping people's money and shares | Works |
 | Pages for people, replication | Not built |
 
 Output from the first part of a real 2019 trading day:

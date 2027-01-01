@@ -36,7 +36,7 @@ fn say(socket: &mut TcpStream, packet: &ServerPacket<'_>) {
     socket.write_all(&bytes).unwrap();
 }
 
-fn accept_login(socket: &mut TcpStream, messages: u64) -> (u64, Vec<u8>) {
+fn accept_login(socket: &mut TcpStream, messages: u64, day: &[u8]) -> (u64, Vec<u8>) {
     let packet = read_packet(socket).unwrap();
     let ClientPacket::LoginRequest {
         session, sequence, ..
@@ -47,7 +47,7 @@ fn accept_login(socket: &mut TcpStream, messages: u64) -> (u64, Vec<u8>) {
     say(
         socket,
         &ServerPacket::LoginAccepted {
-            session: b"FAKE",
+            session: day,
             sequence: sequence.min(messages + 1),
         },
     );
@@ -82,7 +82,7 @@ fn serve_orders(listener: &TcpListener, fake: Fake, visits: &Sender<Visit>) {
     let mut answer: Option<Vec<u8>> = None;
     for socket in listener.incoming() {
         let mut socket = socket.unwrap();
-        let (asked_for, session) = accept_login(&mut socket, messages);
+        let (asked_for, session) = accept_login(&mut socket, messages, b"FAKE");
         if asked_for == u64::MAX {
             continue;
         }
@@ -128,11 +128,11 @@ fn serve_orders(listener: &TcpListener, fake: Fake, visits: &Sender<Visit>) {
     }
 }
 
-fn serve_feed(listener: &TcpListener, messages: u64) {
+fn serve_feed(listener: &TcpListener, messages: u64, day: &[u8]) {
     let mut open = Vec::new();
     for socket in listener.incoming() {
         let mut socket = socket.unwrap();
-        let (asked_for, _) = accept_login(&mut socket, messages);
+        let (asked_for, _) = accept_login(&mut socket, messages, day);
         if asked_for != u64::MAX {
             open.push(socket);
         }
@@ -144,6 +144,7 @@ struct Fake {
     answer_one: bool,
     replies_never_sent: u64,
     feed_never_sent: u64,
+    feed_on_another_day: bool,
 }
 
 fn one_maker() -> Team {
@@ -168,7 +169,12 @@ fn two_visits(fake: Fake) -> (Visit, Visit) {
     };
     let (send, visits): (Sender<Visit>, Receiver<Visit>) = channel();
     thread::spawn(move || serve_orders(&orders, fake, &send));
-    thread::spawn(move || serve_feed(&feed, fake.feed_never_sent));
+    let day: &[u8] = if fake.feed_on_another_day {
+        b"ELSE"
+    } else {
+        b"FAKE"
+    };
+    thread::spawn(move || serve_feed(&feed, fake.feed_never_sent, day));
     let stop = AtomicBool::new(false);
     thread::scope(|scope| {
         scope.spawn(|| run(team, &options, &stop, &mut Vec::new()).unwrap());
@@ -242,6 +248,10 @@ fn nothing_is_decided_until_the_replies_and_the_feed_have_caught_up() {
             feed_never_sent: 2,
             ..Fake::default()
         },
+        Fake {
+            feed_on_another_day: true,
+            ..Fake::default()
+        },
     ] {
         let (first, second) = two_visits(fake);
         assert!(first.orders.is_empty(), "{first:?}");
@@ -260,12 +270,12 @@ fn a_reply_that_arrives_after_trading_stops_is_still_heard() {
         report_every: None,
         run_for: Some(Duration::from_millis(600)),
     };
-    thread::spawn(move || serve_feed(&feed, 0));
+    thread::spawn(move || serve_feed(&feed, 0, b"FAKE"));
     thread::spawn(move || {
         let (mut probe, _) = orders.accept().unwrap();
-        accept_login(&mut probe, 0);
+        accept_login(&mut probe, 0, b"FAKE");
         let (mut socket, _) = orders.accept().unwrap();
-        accept_login(&mut socket, 0);
+        accept_login(&mut socket, 0, b"FAKE");
         let order = loop {
             let packet = read_packet(&mut socket).unwrap();
             if let ClientPacket::UnsequencedData(message) = ClientPacket::decode(&packet).unwrap() {
@@ -296,13 +306,13 @@ fn a_replaced_log_that_has_grown_past_what_was_heard_stops_the_bots() {
         report_every: None,
         run_for: Some(Duration::from_secs(8)),
     };
-    thread::spawn(move || serve_feed(&feed, 0));
+    thread::spawn(move || serve_feed(&feed, 0, b"FAKE"));
     thread::spawn(move || {
         let mut first: Option<Vec<u8>> = None;
         for socket in orders.incoming() {
             let mut socket = socket.unwrap();
             let messages = if first.is_some() { 5 } else { 0 };
-            let (asked_for, _) = accept_login(&mut socket, messages);
+            let (asked_for, _) = accept_login(&mut socket, messages, b"FAKE");
             if asked_for == u64::MAX {
                 continue;
             }

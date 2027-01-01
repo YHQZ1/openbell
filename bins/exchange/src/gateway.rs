@@ -8,11 +8,14 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use openbell_engine::{Account, Command};
+use openbell_protocol::door;
 use openbell_protocol::soup::{ClientPacket, PacketReader, RejectCode, ServerPacket};
 
-use crate::config::Config;
-use crate::market::Streams;
+use crate::clock::Day;
+use crate::config::{Config, LAST_DOOR_ACCOUNT, door_account};
+use crate::keys::{Admitted, Keys, Refusal};
 use crate::stream::{Stream, Taken};
+use crate::today::{Current, To, Today};
 use crate::translate;
 
 const MOST_LOGGING_IN: usize = 32;
@@ -27,12 +30,14 @@ const AFTER_A_FAILED_ACCEPT: Duration = Duration::from_millis(100);
 pub(crate) enum Port {
     Orders,
     Feed,
+    Door,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Who {
     Account(Account),
     Feed,
+    Door,
 }
 
 impl Who {
@@ -40,29 +45,48 @@ impl Who {
         match self {
             Self::Account(_) => MOST_PER_ACCOUNT,
             Self::Feed => MOST_FEED_READERS,
+            Self::Door => 1,
+        }
+    }
+
+    fn stream(self) -> To {
+        match self {
+            Self::Account(account) => To::Account(account),
+            Self::Feed => To::Feed,
+            Self::Door => To::Door,
         }
     }
 }
 
+struct Login<'a> {
+    who: Who,
+    from: u64,
+    bot: Option<Admitted<'a>>,
+}
+
 pub(crate) struct Gateway {
     config: Config,
-    session: String,
-    streams: Arc<Streams>,
-    commands: SyncSender<Command>,
+    current: Arc<Current>,
+    keys: Keys,
+    commands: SyncSender<(Day, Command)>,
     logging_in: Mutex<VecDeque<(u64, TcpStream)>>,
-    connected: Mutex<BTreeMap<Who, usize>>,
+    connected: Mutex<BTreeMap<(Who, Day), usize>>,
     connections: AtomicU64,
 }
 
 struct Place<'a> {
     gateway: &'a Gateway,
-    who: Who,
+    which: (Who, Day),
 }
 
 impl Drop for Place<'_> {
     fn drop(&mut self) {
-        if let Some(count) = lock(&self.gateway.connected).get_mut(&self.who) {
+        let mut connected = lock(&self.gateway.connected);
+        if let Some(count) = connected.get_mut(&self.which) {
             *count -= 1;
+            if *count == 0 {
+                connected.remove(&self.which);
+            }
         }
     }
 }
@@ -104,14 +128,13 @@ impl Packets {
 impl Gateway {
     pub(crate) fn new(
         config: Config,
-        session: String,
-        streams: Arc<Streams>,
-        commands: SyncSender<Command>,
+        current: Arc<Current>,
+        commands: SyncSender<(Day, Command)>,
     ) -> Self {
         Self {
             config,
-            session,
-            streams,
+            current,
+            keys: Keys::default(),
             commands,
             logging_in: Mutex::default(),
             connected: Mutex::default(),
@@ -174,45 +197,57 @@ impl Gateway {
             start: 0,
             end: 0,
         };
-        let Some((who, from)) = self.log_in(&mut packets, &socket, port) else {
+        let today = self.current.get();
+        let Some(login) = self.log_in(&mut packets, &socket, port, &today, number) else {
             let _closed = socket.shutdown(Shutdown::Both);
             return;
         };
         self.stop_waiting(number);
-        let Some(_place) = self.take_place(who) else {
+        let who = login.who;
+        let Some(_place) = self.take_place((who, today.day)) else {
             reject(&socket, RejectCode::SessionNotAvailable);
             return;
         };
-        let stream = match who {
-            Who::Account(account) => &self.streams.replies[&account],
-            Who::Feed => &self.streams.feed,
-        };
+        let stream = today.stream(who.stream());
         let next = stream.next_number();
-        let from = match from {
+        let from = match login.from {
             0 => (next - 1).max(1),
             wanted => wanted.min(next),
         };
         let accepted = ServerPacket::LoginAccepted {
-            session: self.session.as_bytes(),
+            session: today.session.as_bytes(),
             sequence: from,
         };
         if send(&socket, &accepted).is_err() {
             return;
         }
+        if who == Who::Door {
+            self.keys.service_connected(number);
+        }
         let gone = AtomicBool::new(false);
         thread::scope(|scope| {
             let writer =
-                thread::Builder::new().spawn_scoped(scope, || write(&socket, stream, from, &gone));
+                thread::Builder::new().spawn_scoped(scope, || write(&socket, &stream, from, &gone));
             if writer.is_ok() {
-                self.read(&mut packets, who);
+                self.read(&mut packets, &login, today.day, &stream, number);
             }
             gone.store(true, Ordering::SeqCst);
             let _closed = socket.shutdown(Shutdown::Both);
             stream.announce();
         });
+        if who == Who::Door {
+            self.keys.service_gone(number);
+        }
     }
 
-    fn log_in(&self, packets: &mut Packets, socket: &TcpStream, port: Port) -> Option<(Who, u64)> {
+    fn log_in(
+        &self,
+        packets: &mut Packets,
+        socket: &TcpStream,
+        port: Port,
+        today: &Today,
+        number: u64,
+    ) -> Option<Login<'_>> {
         let deadline = Instant::now() + self.config.login_timeout;
         loop {
             match ClientPacket::decode(packets.next(deadline)?).ok()? {
@@ -223,65 +258,156 @@ impl Gateway {
                     session,
                     sequence,
                 } => {
+                    let mut bot = None;
                     let who = match port {
-                        Port::Orders => self
-                            .config
-                            .accounts
-                            .iter()
-                            .find(|(_, known)| known.matches(username, password))
-                            .map(|&(account, _)| Who::Account(account)),
+                        Port::Orders => {
+                            let configured = self
+                                .config
+                                .accounts
+                                .iter()
+                                .find(|(_, known)| known.matches(username, password))
+                                .map(|&(account, _)| account);
+                            let account = match configured {
+                                Some(account) => Some(account),
+                                None => match self.door_login(username, password, socket, number) {
+                                    Ok(admitted) => {
+                                        bot = admitted;
+                                        bot.as_ref().map(|bot| bot.account)
+                                    }
+                                    Err(Refusal::TooSoon) => return None,
+                                    Err(Refusal::WrongKey) => None,
+                                },
+                            };
+                            account.map(Who::Account)
+                        }
                         Port::Feed => self
                             .config
                             .feed
                             .matches(username, password)
                             .then_some(Who::Feed),
+                        Port::Door => self
+                            .config
+                            .door
+                            .as_ref()
+                            .is_some_and(|door| door.matches(username, password))
+                            .then_some(Who::Door),
                     };
                     let Some(who) = who else {
                         reject(socket, RejectCode::NotAuthorized);
                         return None;
                     };
-                    if !session.is_empty() && session != self.session.as_bytes() {
+                    if !session.is_empty() && session != today.session.as_bytes() {
                         reject(socket, RejectCode::SessionNotAvailable);
                         return None;
                     }
-                    return Some((who, sequence));
+                    return Some(Login {
+                        who,
+                        from: sequence,
+                        bot,
+                    });
                 }
                 _ => return None,
             }
         }
     }
 
-    fn take_place(&self, who: Who) -> Option<Place<'_>> {
+    fn door_login(
+        &self,
+        username: &[u8],
+        password: &[u8],
+        socket: &TcpStream,
+        number: u64,
+    ) -> Result<Option<Admitted<'_>>, Refusal> {
+        door_account(username)
+            .filter(|_| self.config.door.is_some())
+            .map(|account| self.keys.admit(account, password, number, socket))
+            .transpose()
+    }
+
+    fn take_place(&self, which: (Who, Day)) -> Option<Place<'_>> {
         let mut connected = lock(&self.connected);
-        let count = connected.entry(who).or_default();
-        if *count >= who.most_connections() {
+        let count = connected.entry(which).or_default();
+        if *count >= which.0.most_connections() {
             return None;
         }
         *count += 1;
-        Some(Place { gateway: self, who })
+        Some(Place {
+            gateway: self,
+            which,
+        })
     }
 
-    fn read(&self, packets: &mut Packets, who: Who) {
+    fn read(
+        &self,
+        packets: &mut Packets,
+        login: &Login<'_>,
+        day: Day,
+        stream: &Stream,
+        number: u64,
+    ) {
+        let mut deadline = Instant::now() + self.config.idle_timeout;
         loop {
-            let deadline = Instant::now() + self.config.idle_timeout;
             let Some(packet) = packets.next(deadline) else {
                 return;
             };
-            match (ClientPacket::decode(packet), who) {
-                (Ok(ClientPacket::Debug(_) | ClientPacket::Heartbeat), _) => {}
-                (Ok(ClientPacket::UnsequencedData(message)), Who::Account(account)) => {
-                    match translate::command(account, message) {
-                        Ok(Some(command)) => {
-                            if self.commands.send(command).is_err() {
-                                return;
-                            }
-                        }
-                        Ok(None) => {}
-                        Err(_) => return,
-                    }
-                }
-                _ => return,
+            if !stream.is_ended() {
+                deadline = Instant::now() + self.config.idle_timeout;
             }
+            if login.bot.as_ref().is_some_and(Admitted::revoked) {
+                return;
+            }
+            let going = match (ClientPacket::decode(packet), login.who) {
+                (Ok(ClientPacket::Debug(_) | ClientPacket::Heartbeat), _) => true,
+                (Ok(ClientPacket::UnsequencedData(message)), Who::Account(account)) => {
+                    self.order(day, account, message)
+                }
+                (Ok(ClientPacket::UnsequencedData(message)), Who::Door) => {
+                    self.request(day, number, message)
+                }
+                _ => false,
+            };
+            if !going {
+                return;
+            }
+        }
+    }
+
+    fn order(&self, day: Day, account: Account, message: &[u8]) -> bool {
+        match translate::command(account, message) {
+            Ok(Some(command)) => self.commands.send((day, command)).is_ok(),
+            Ok(None) => true,
+            Err(_) => false,
+        }
+    }
+
+    fn request(&self, day: Day, number: u64, message: &[u8]) -> bool {
+        let allowed = |account| {
+            (door::FIRST_ACCOUNT..=LAST_DOOR_ACCOUNT)
+                .contains(&account)
+                .then_some(Account(account))
+        };
+        match door::Request::decode(message) {
+            Ok(door::Request::Join { account, cash }) => allowed(account).is_some_and(|account| {
+                let command = Command::Join {
+                    account,
+                    amount: cash,
+                };
+                self.commands.send((day, command)).is_ok()
+            }),
+            Ok(door::Request::Order { account, message }) => {
+                allowed(account).is_some_and(|account| self.order(day, account, message))
+            }
+            Ok(door::Request::Key { account, hash }) => allowed(account)
+                .map(|account| self.keys.key(number, account, hash))
+                .is_some(),
+            Ok(door::Request::KeyOff { account }) => allowed(account)
+                .map(|account| self.keys.key_off(account))
+                .is_some(),
+            Ok(door::Request::KeysReady) => {
+                self.keys.complete(number);
+                true
+            }
+            Err(_) => false,
         }
     }
 }
@@ -299,6 +425,13 @@ fn write(socket: &TcpStream, stream: &Stream, mut next: u64, gone: &AtomicBool) 
                 (&*socket).write_all(&bytes)
             }
             Taken::Nothing => (&*socket).write_all(&heartbeat),
+            Taken::End => {
+                if send(socket, &ServerPacket::EndOfSession).is_ok() {
+                    let _closed = socket.shutdown(Shutdown::Write);
+                    return;
+                }
+                break;
+            }
             Taken::Stop => break,
         };
         if sent.is_err() {

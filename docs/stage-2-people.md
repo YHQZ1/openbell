@@ -110,6 +110,16 @@ Agreed before building, so that both sides can be built at once.
 
 Ten characters is short for a secret. Guessing one through the login is hopeless, but someone who stole the database could work keys out from their hashes in days. That is acceptable for play money on one machine, and has to be looked at again before hosting.
 
+## Settled while building
+
+The exchange's part, step 1 below, is built. Where the section above left something open:
+
+- A `Join` is refused both for an account that is open and for cash that would overflow the exchange's total. Both answer `JoinRefused`.
+- A key replaced by the same key disconnects nobody. `KeyOff` acts at once, also in the middle of a list.
+- A list cut off before `KeysReady` is thrown away. Keys are not part of a trading day, so they stay valid over midnight.
+- On a new day everyone starts the new stream in account number order, each `Joined` followed by its `Holds`.
+- The exchange ends the old day's connections with SoupBinTCP's end of session. The service logs in again for the new session.
+
 ## Build order
 
 1. The exchange: `Join`, the private door, and the new trading day.

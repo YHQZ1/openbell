@@ -10,11 +10,15 @@ fn encode(command: Command) -> Vec<u8> {
     bytes
 }
 
-fn one_of_each() -> [Command; 10] {
+fn one_of_each() -> [Command; 11] {
     let account = Account(0x0102_0304);
     [
         Command::AddStock { symbol: AAA },
         Command::OpenAccount { account },
+        Command::Join {
+            account,
+            amount: 0x0102_0304_0506_0708,
+        },
         Command::DepositCash {
             account,
             amount: 0x0102_0304_0506_0708,
@@ -80,7 +84,7 @@ fn the_bytes_of_an_order_are_big_endian_and_fixed() {
 
 #[test]
 fn every_command_has_a_fixed_length_and_reads_back() {
-    let lengths = [9, 5, 13, 21, 1, 1, 45, 40, 13, 25];
+    let lengths = [9, 5, 13, 13, 21, 1, 1, 45, 40, 13, 25];
     for (command, length) in one_of_each().into_iter().zip(lengths) {
         let bytes = encode(command);
         assert_eq!(bytes.len(), length, "{command:?}");
@@ -91,6 +95,16 @@ fn every_command_has_a_fixed_length_and_reads_back() {
         let longer = [bytes, vec![0]].concat();
         assert_eq!(Command::decode(&longer), Err(DecodeError::TooLong));
     }
+}
+
+#[test]
+fn the_bytes_of_a_join_are_fixed() {
+    let command = Command::Join {
+        account: Account(0x0102_0304),
+        amount: 0x1112_1314_1516_1718,
+    };
+    let expected = [b'N', 1, 2, 3, 4, 17, 18, 19, 20, 21, 22, 23, 24];
+    assert_eq!(encode(command), expected);
 }
 
 #[test]
@@ -122,7 +136,7 @@ fn unknown_letters_are_named() {
 proptest! {
     #[test]
     fn any_bytes_decode_or_fail_without_panic(
-        kind in prop::sample::select(b"SACHOZERXJ?".to_vec()),
+        kind in prop::sample::select(b"SANCHOZERXJ?".to_vec()),
         rest in prop::collection::vec(any::<u8>(), 0..50),
     ) {
         let bytes = [vec![kind], rest].concat();

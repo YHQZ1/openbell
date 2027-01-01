@@ -29,6 +29,14 @@ fn exchange(status: &(Status, Option<String>)) -> String {
     json!({"type": "exchange", "status": status.0.name(), "day": status.1}).to_string()
 }
 
+async fn next(notes: &mut broadcast::Receiver<Note>) -> Option<Note> {
+    match notes.recv().await {
+        Ok(text) => Some(text),
+        Err(RecvError::Lagged(_)) => Some(json!({"type": "refresh"}).to_string().into()),
+        Err(RecvError::Closed) => None,
+    }
+}
+
 pub(crate) async fn serve(mut socket: WebSocket, mut page: Page) {
     let expired = tokio::time::sleep(page.lasts);
     tokio::pin!(expired);
@@ -36,13 +44,11 @@ pub(crate) async fn serve(mut socket: WebSocket, mut page: Page) {
     if !send(&mut socket, &first).await {
         return;
     }
-    let refresh: Arc<str> = json!({"type": "refresh"}).to_string().into();
     loop {
         let text: Arc<str> = tokio::select! {
-            note = page.notes.recv() => match note {
-                Ok(text) => text,
-                Err(RecvError::Lagged(_)) => Arc::clone(&refresh),
-                Err(RecvError::Closed) => return,
+            note = next(&mut page.notes) => match note {
+                Some(text) => text,
+                None => return,
             },
             gone = page.logouts.recv() => match gone {
                 Ok(hash) if hash != page.token_hash => continue,
@@ -63,5 +69,24 @@ pub(crate) async fn serve(mut socket: WebSocket, mut page: Page) {
         if !send(&mut socket, &text).await {
             return;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_page_that_falls_behind_is_told_to_read_the_portfolio_again() {
+        let (tell, mut notes) = broadcast::channel::<Note>(2);
+        for number in 1..=5 {
+            tell.send(number.to_string().into()).unwrap();
+        }
+        drop(tell);
+        let mut heard = Vec::new();
+        while let Some(note) = next(&mut notes).await {
+            heard.push(note.to_string());
+        }
+        assert_eq!(heard, [r#"{"type":"refresh"}"#, "4", "5"]);
     }
 }

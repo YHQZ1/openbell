@@ -27,7 +27,7 @@ fn a_restart_gives_the_same_state_replies_and_feed() {
     let asha_heard = asha.messages(4);
     let published = feed.messages(7);
     let before = exchange.states();
-    let (&last, state) = before.last_key_value().unwrap();
+    let (&(_, last), state) = before.last_key_value().unwrap();
     let state = state.clone();
     exchange.kill();
 
@@ -145,10 +145,21 @@ fn a_second_exchange_cannot_use_the_same_log() {
 }
 
 #[test]
-fn a_log_from_another_day_is_refused() {
+fn a_clock_before_the_newest_log_is_refused() {
     let mut home = Home::new();
     drop(home.start());
     home.day = openbell_exchange::Day::parse("20260105").unwrap();
+    let error = refusal(&home);
+    assert!(error.contains("already a log for 20270104"), "{error}");
+}
+
+#[test]
+fn a_log_under_the_name_of_another_day_is_refused() {
+    let mut home = Home::new();
+    drop(home.start());
+    let first = home.log();
+    home.day = openbell_exchange::Day::parse("20270105").unwrap();
+    std::fs::rename(first, home.log()).unwrap();
     let error = refusal(&home);
     assert!(error.contains("the log is for trading day"), "{error}");
 }

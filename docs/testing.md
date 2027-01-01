@@ -81,6 +81,16 @@ OPENBELL_CRASH_ROUNDS=1500 cargo test --release -p openbell-exchange --test suit
 
 Set `OPENBELL_CRASH_SEED` to reuse a seed. It repeats the orders, but not the exact moments of the kills.
 
+## Tests for the change of day
+
+No test waits for a real midnight. Tests either give the server a clock they move by hand, or start the program with `--now` a fraction of a second before midnight. `bins/exchange/tests/suite/days.rs`:
+
+- People join and trade over several midnights. After each, every person's cash and shares are read from both logs and compared, and nothing is left set aside.
+- A pretend disk fails at each write, sync and rename of the change in turn, both while running and at start-up. The next start must give the same people the same balances.
+- The real program is started just before midnight, loaded with new people and orders, and killed at a random moment, 20 times over one folder of logs. Everyone whose `Joined` was heard is still there, each opening matches the close before it, and the fingerprint after every message matches a replay.
+
+The same longer-run and seed settings as the crash tests above apply, with `--test suite midnight`. As there, **it is not a power failure.**
+
 ## Tests for the bots
 
 The tests that start the real exchange, in `bins/bots/tests/suite/live.rs`, `load.rs` and `bins/marketdata/tests/live_service.rs`, first ask `cargo` to build it, so that they also work when only this package is tested.
@@ -89,7 +99,7 @@ Most of what matters is tested without a network. `simulation.rs` connects the b
 
 ## Tests for the web service
 
-`bins/web/tests/suite/` runs the service inside the test, with three stand-ins: a pretend GitHub, a pretend exchange that speaks the door and the feed and runs the real engine, and a Postgres server of its own.
+`bins/web/tests/suite/` runs the service inside the test, with three stand-ins (`real.rs` uses the real exchange): a pretend GitHub, a pretend exchange that speaks the door and the feed and runs the real engine, and a Postgres server of its own.
 
 **Postgres is needed to run the tests.** They look for `initdb` and `pg_ctl` in the usual Homebrew and Linux folders and on the `PATH`. Each test program starts one server in a temporary folder, reached only by a Unix socket, gives every test its own database, and removes the folder when it ends. No server that is already running is touched.
 
@@ -103,6 +113,7 @@ Most of what matters is tested without a network. `simulation.rs` connects the b
 | `portfolio.rs` | 10,000 random trades, each portfolio compared with the engine's balances |
 | `units.rs` | Prices, the rate limit and the settings file |
 | `crash.rs` | The real program, killed at random moments while clicks are sent and sent again |
+| `real.rs` | The real exchange in place of the pretend one: a person and their bot trade, keep it past midnight, and every click trades once while the exchange is killed |
 
 `crash.rs` checks that every click was carried out exactly once, and that nothing secret is in the logs. It kills 8 times. For a longer run, and to repeat one with the seed it printed:
 

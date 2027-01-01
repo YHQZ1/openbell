@@ -9,13 +9,15 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use openbell_engine::{Account, Command, Engine, Event, RULES_VERSION};
-use openbell_exchange::Day;
+use openbell_exchange::{Day, parse_time};
+use openbell_protocol::door;
 use openbell_protocol::itch::{self, Side, Symbol};
 use openbell_protocol::ouch::{
     CancelOrder, ClOrdId, EnterOrder, Inbound, Outbound, ReplaceOrder, TimeInForce,
 };
 use openbell_protocol::soup::{ClientPacket, RejectCode, ServerPacket};
 use openbell_sequencer::{Header, Log};
+use sha2::{Digest, Sha256};
 use tempfile::TempDir;
 
 pub(crate) const BINARY: &str = env!("CARGO_BIN_EXE_openbell-exchange");
@@ -69,8 +71,9 @@ impl Home {
         let folder = tempfile::tempdir().unwrap();
         let home = Self {
             folder,
-            day: Day::today(),
+            day: Day::parse("20270104").unwrap(),
         };
+        std::fs::create_dir(home.logs()).unwrap();
         std::fs::write(home.config(), config_text(extra)).unwrap();
         home
     }
@@ -79,8 +82,16 @@ impl Home {
         self.folder.path().join("config.json")
     }
 
+    pub(crate) fn logs(&self) -> PathBuf {
+        self.folder.path().join("logs")
+    }
+
     pub(crate) fn log(&self) -> PathBuf {
-        self.folder.path().join("exchange.log")
+        self.logs().join(format!("{}.log", self.day))
+    }
+
+    pub(crate) fn at(&self, time: &str) -> u64 {
+        parse_time(&format!("{}T{time}", self.day)).unwrap()
     }
 
     pub(crate) fn arguments(&self) -> Vec<String> {
@@ -88,13 +99,15 @@ impl Home {
         [
             "--config",
             &path(self.config()),
-            "--log",
-            &path(self.log()),
-            "--day",
-            &self.day.to_string(),
+            "--logs",
+            &path(self.logs()),
+            "--now",
+            &format!("{}T120000", self.day),
             "--port",
             "0",
             "--feed-port",
+            "0",
+            "--door-port",
             "0",
         ]
         .map(str::to_owned)
@@ -108,12 +121,16 @@ impl Home {
     }
 }
 
+pub(crate) type States = BTreeMap<(u32, u64), String>;
+
 pub(crate) struct Exchange {
     pub(crate) process: Child,
-    pub(crate) states: Arc<Mutex<BTreeMap<u64, String>>>,
+    pub(crate) states: Arc<Mutex<States>>,
     lines: Receiver<String>,
     pub(crate) orders: SocketAddr,
     pub(crate) feed: SocketAddr,
+    pub(crate) door: SocketAddr,
+    pub(crate) session: String,
     pub(crate) replayed: u64,
     pub(crate) state: String,
 }
@@ -134,6 +151,7 @@ impl Exchange {
         thread::spawn(move || {
             let mut out = out;
             let mut line = String::new();
+            let mut day = 0;
             while out.read_line(&mut line).unwrap_or(0) > 0 && line.ends_with('\n') {
                 let text = line.trim_end();
                 if let Some((number, state)) = text
@@ -142,7 +160,9 @@ impl Exchange {
                 {
                     seen.lock()
                         .unwrap()
-                        .insert(number.parse().unwrap(), state.to_owned());
+                        .insert((day, number.parse().unwrap()), state.to_owned());
+                } else if let Some(number) = text.strip_prefix("day ") {
+                    day = number.parse().unwrap();
                 } else if send.send(text.to_owned()).is_err() {
                     break;
                 }
@@ -156,6 +176,8 @@ impl Exchange {
             lines,
             orders: nowhere,
             feed: nowhere,
+            door: nowhere,
+            session: String::new(),
             replayed: 0,
             state: String::new(),
         }
@@ -172,7 +194,10 @@ impl Exchange {
                 self.orders = address.parse().unwrap();
             } else if let Some(address) = line.strip_prefix("feed on ") {
                 self.feed = address.parse().unwrap();
-            } else if line.starts_with("session ") {
+            } else if let Some(address) = line.strip_prefix("door on ") {
+                self.door = address.parse().unwrap();
+            } else if let Some(session) = line.strip_prefix("session ") {
+                session.clone_into(&mut self.session);
                 return self;
             }
         }
@@ -198,7 +223,7 @@ impl Exchange {
         self.lines.recv_timeout(PATIENCE).is_ok()
     }
 
-    pub(crate) fn states(&self) -> BTreeMap<u64, String> {
+    pub(crate) fn states(&self) -> States {
         self.states.lock().unwrap().clone()
     }
 }
@@ -469,4 +494,77 @@ pub(crate) fn assert_nothing_made_or_lost(engine: &Engine) {
     assert_eq!(cash, 3 * DOLLARS * 10_000);
     assert_eq!(holdings(1), 3 * SHARES);
     assert_eq!(holdings(2), 3 * SHARES);
+}
+
+pub(crate) const WEB: (&str, &str) = ("web", "fake-web");
+pub(crate) const DOOR: &str = r#","door":{"username":"web","password":"fake-web"}"#;
+
+pub(crate) fn hash(key: &str) -> [u8; 32] {
+    Sha256::digest(key.to_ascii_uppercase()).into()
+}
+
+impl Client {
+    pub(crate) fn ask(&self, request: &door::Request<'_>) {
+        let mut message = Vec::new();
+        request.encode(&mut message);
+        self.send_bytes(&message);
+    }
+
+    pub(crate) fn join_person(&self, account: u32, cash: u64) {
+        self.ask(&door::Request::Join { account, cash });
+    }
+
+    pub(crate) fn give_key(&self, account: u32, key: &str) {
+        self.ask(&door::Request::Key {
+            account,
+            hash: hash(key),
+        });
+    }
+
+    pub(crate) fn order_for(&self, account: u32, order: &Inbound) {
+        let mut message = Vec::new();
+        order.encode(&mut message);
+        self.ask(&door::Request::Order {
+            account,
+            message: &message,
+        });
+    }
+
+    pub(crate) fn told(&self) -> Told {
+        told(&self.next_message().unwrap())
+    }
+
+    pub(crate) fn has_been_ended(&self) {
+        loop {
+            let packet = read_packet(&self.socket).unwrap();
+            match ServerPacket::decode(&packet).unwrap() {
+                ServerPacket::EndOfSession => return,
+                ServerPacket::Heartbeat | ServerPacket::SequencedData(_) => {}
+                other => panic!("unexpected {other:?}"),
+            }
+        }
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Told {
+    Joined(u32, u64),
+    Holds(u32, Symbol, u64),
+    JoinRefused(u32),
+    Order(u32, Outbound),
+}
+
+pub(crate) fn told(message: &[u8]) -> Told {
+    match door::Reply::decode(message).unwrap() {
+        door::Reply::Joined { account, cash } => Told::Joined(account, cash),
+        door::Reply::Holds {
+            account,
+            symbol,
+            shares,
+        } => Told::Holds(account, symbol, shares),
+        door::Reply::JoinRefused { account } => Told::JoinRefused(account),
+        door::Reply::Order { account, message } => {
+            Told::Order(account, Outbound::decode(message).unwrap())
+        }
+    }
 }

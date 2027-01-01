@@ -77,6 +77,9 @@ impl Engine {
             Command::OpenAccount { account } => {
                 refused(command, self.open_account(account), events);
             }
+            Command::Join { account, amount } => {
+                refused(command, self.join(account, amount), events);
+            }
             Command::DepositCash { account, amount } => {
                 refused(command, self.deposit_cash(account, amount), events);
             }
@@ -99,6 +102,42 @@ impl Engine {
         for event in &events[before..] {
             event.add_to(&mut self.history);
         }
+    }
+
+    #[must_use]
+    pub fn is_open(&self) -> bool {
+        self.market == MarketState::Open
+    }
+
+    #[must_use]
+    pub fn joined(&self, account: Account) -> bool {
+        self.accounts
+            .get(&account)
+            .is_some_and(|state| state.joined)
+    }
+
+    #[must_use]
+    pub fn carry_over(&self) -> Vec<Command> {
+        let mut commands = Vec::new();
+        for (&account, state) in &self.accounts {
+            if !state.joined {
+                continue;
+            }
+            commands.push(Command::Join {
+                account,
+                amount: state.cash.total,
+            });
+            for (&locate, holding) in &state.shares {
+                if holding.total > 0 {
+                    commands.push(Command::DepositShares {
+                        account,
+                        symbol: self.stock(locate).symbol,
+                        shares: holding.total,
+                    });
+                }
+            }
+        }
+        commands
     }
 
     #[must_use]
@@ -156,6 +195,9 @@ impl Engine {
         for (account, state) in &self.accounts {
             hash.write(b"A");
             hash.write(&account.0.to_be_bytes());
+            if state.joined {
+                hash.write(b"J");
+            }
             hash.write(&state.last_request.to_be_bytes());
             add_holding(&mut hash, state.cash);
             for (locate, &holding) in &state.shares {
@@ -212,6 +254,23 @@ impl Engine {
             return Err(SetupError::AccountExists);
         }
         self.accounts.insert(account, AccountState::default());
+        Ok(())
+    }
+
+    fn join(&mut self, account: Account, amount: u64) -> Result<(), SetupError> {
+        if self.accounts.contains_key(&account) {
+            return Err(SetupError::AccountExists);
+        }
+        self.cash_deposited = self
+            .cash_deposited
+            .checked_add(amount)
+            .ok_or(SetupError::TooMuch)?;
+        let mut state = AccountState {
+            joined: true,
+            ..AccountState::default()
+        };
+        state.cash.receive(amount);
+        self.accounts.insert(account, state);
         Ok(())
     }
 

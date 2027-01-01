@@ -55,6 +55,7 @@ pub struct Outcome {
 #[derive(Default)]
 struct Line {
     socket: Option<TcpStream>,
+    session: Vec<u8>,
     behind: u64,
     resend: bool,
 }
@@ -88,10 +89,22 @@ impl Desk {
 
     fn hear(&mut self, (from, news): (usize, News)) -> Result<(), RunError> {
         match news {
-            News::Joined { socket, behind, .. } => {
+            News::NewDay => {
+                if from == self.feed() {
+                    self.view.new_day();
+                } else {
+                    self.team.members[from].bot.new_day();
+                }
+            }
+            News::Joined {
+                socket,
+                session,
+                behind,
+            } => {
                 self.health.logins += 1;
                 self.lines[from] = Line {
                     socket: Some(socket),
+                    session,
                     behind,
                     resend: from < self.feed(),
                 };
@@ -125,6 +138,7 @@ impl Desk {
     fn act(&mut self) {
         let feed = self.feed();
         let feed_ready = self.lines[feed].ready();
+        let session = self.lines[feed].session.clone();
         for (member, line) in self.team.members.iter_mut().zip(&mut self.lines) {
             if !line.ready() {
                 continue;
@@ -134,7 +148,7 @@ impl Desk {
                 let waiting = member.bot.portfolio.unanswered().to_vec();
                 self.health.resent += waiting.len() as u64;
                 waiting
-            } else if feed_ready {
+            } else if feed_ready && line.session == session {
                 let decided = member.bot.step(&self.view);
                 self.health.requests += decided.len() as u64;
                 decided

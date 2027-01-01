@@ -6,7 +6,6 @@ folder="${1:-target/market}"
 if [ $# -gt 0 ]; then shift; fi
 market=bins/bots/market.json
 config="$folder/exchange.json"
-day="$(date -u +%Y%m%d)"
 
 cargo build --release --locked -p openbell-exchange -p openbell-bots -p openbell-marketdata
 built="${CARGO_TARGET_DIR:-target}/release"
@@ -24,7 +23,7 @@ trap stop EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM HUP
 
-"$built/openbell-exchange" --config "$config" --log "$folder/$day.log" --day "$day" &
+"$built/openbell-exchange" --config "$config" --logs "$folder" &
 exchange=$!
 started+=("$exchange")
 "$built/openbell-marketdata" --live --config "$config" &

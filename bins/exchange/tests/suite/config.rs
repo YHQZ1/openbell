@@ -1,6 +1,6 @@
 use std::process::Command as Process;
 
-use openbell_exchange::{Config, ConfigError, Day};
+use openbell_exchange::{Config, ConfigError, Day, clock_from, parse_time};
 
 use crate::common::{BINARY, Home, config_text};
 
@@ -110,28 +110,61 @@ fn a_day_is_eight_digits_of_a_real_date() {
     ] {
         assert_eq!(Day::parse(bad), None, "{bad}");
     }
-    assert_eq!(Day::parse(&Day::today().to_string()), Some(Day::today()));
 }
 
 #[test]
-fn the_clock_counts_nanoseconds_from_the_days_midnight() {
-    let today = Day::today();
-    let now = openbell_exchange::wall_clock(today)();
-    assert!(now < 86_400_000_000_000 + 60_000_000_000, "{now}");
-    let epoch = openbell_exchange::wall_clock(Day::parse("19700101").unwrap())();
-    assert_eq!(epoch, (1 << 48) - 1, "never more than ITCH can carry");
-    let later = openbell_exchange::wall_clock(Day::parse("29990101").unwrap())();
-    assert_eq!(later, 0);
+fn a_time_is_a_day_and_a_time_of_that_day() {
+    const SECOND: u64 = 1_000_000_000;
+    assert_eq!(parse_time("19700101T000000"), Some(0));
+    assert_eq!(parse_time("19700102T000001"), Some(86_401 * SECOND));
+    assert_eq!(
+        parse_time("19700101T123456.789"),
+        Some(45_296 * SECOND + 789_000_000)
+    );
+    for bad in [
+        "",
+        "20270101",
+        "20270101T",
+        "20270101T1200",
+        "20270101T240000",
+        "20270101T126000",
+        "20270101T120060",
+        "20270101T120000.1",
+        "20270101T+20000",
+        "20270230T120000",
+    ] {
+        assert_eq!(parse_time(bad), None, "{bad}");
+    }
+}
+
+#[test]
+fn a_day_starts_at_midnight_utc() {
+    let last = parse_time("20270104T235959.999").unwrap() + 999_999;
+    assert_eq!(Day::of(last), Day::parse("20270104").unwrap());
+    assert_eq!(Day::of(last + 1), Day::parse("20270105").unwrap());
+    assert!(Day::parse("20270131").unwrap() < Day::parse("20270201").unwrap());
+}
+
+#[test]
+fn a_clock_given_a_start_runs_on_from_it() {
+    let start = parse_time("20270104T120000").unwrap();
+    let mut clock = clock_from(start);
+    let first = clock();
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    let second = clock();
+    assert!((start..start + 10_000_000_000).contains(&first));
+    assert!(second >= first + 20_000_000);
+    assert!(openbell_exchange::wall_clock()() > parse_time("20260101T000000").unwrap());
 }
 
 #[test]
 fn wrong_command_lines_are_explained() {
     let home = Home::new();
     let mut bad_day = home.arguments();
-    bad_day[5] = "20270230".into();
+    bad_day[5] = "20270230T120000".into();
     for arguments in [
         Vec::new(),
-        vec!["--log".into(), "x".into()],
+        vec!["--logs".into(), "x".into()],
         vec!["--config".into(), "x".into()],
         home.arguments()
             .into_iter()

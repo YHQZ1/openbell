@@ -2,7 +2,7 @@
 
 `bins/web` logs people in with GitHub and trades for them. It is the backend only: there are no pages for it yet. What it is for is in the [design](stage-2-people.md).
 
-It talks to the exchange through the [private door](stage-2-people.md#how-the-two-programs-talk). The exchange's side of that door is built separately, so this service has been tested only against a pretend one that runs the real matching engine, and against a pretend GitHub.
+It talks to the exchange through the [private door](stage-2-people.md#how-the-two-programs-talk). Most of its tests use a pretend exchange that runs the real matching engine, because it can be made to fail at exact moments. `real.rs` uses the real one. GitHub is always a pretend one, so a real login has not been tried yet.
 
 ## Running it
 
@@ -184,7 +184,7 @@ A bot key is 10 capital letters and digits. The [design](stage-2-people.md#how-t
 
 ## Where the door's rules say nothing
 
-These are assumptions to check against the real exchange.
+The real exchange does all of these.
 
 | Question | What the service assumes |
 |---|---|
@@ -192,7 +192,7 @@ These are assumptions to check against the real exchange.
 | What does a second connection to the door get? | It is refused. The service tries again for about a second |
 | May `Key` or `KeyOff` name an account that was never joined? | It does not try. It sends `Join` first |
 | Can orders from a dropped connection still be handled after the next one is accepted? | Perhaps. Either way no click is carried out twice |
-| Can a reply name an account that was never announced with `Joined`? | No. The service would drop the connection and read again, for ever |
+| Can a reply name an account that was never announced with `Joined`? | No. The service would drop the connection and read again, for ever. The exchange could do it only after refusing a `Join` because all the money in it would no longer fit in 64 bits |
 | How often must the exchange send a heartbeat? | More often than every 5 seconds |
 
 ## Limits

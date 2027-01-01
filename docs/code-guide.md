@@ -291,7 +291,7 @@ exchange --(one feed connection)--> Board <--read by-- one Watcher per viewer --
 
 **Only a live board takes samples,** so reading an hour of old messages does not invent an hour of chart. **Market time** is the newest timestamp on the feed plus the real time since it arrived, so the clock moves in a quiet market.
 
-**After a restart of the exchange** the [client](#the-client-library) asks for the next message it needs, so the books carry on where they were. A lost log or a new trading day ends in `broken`, and the service has to be restarted: a book built from two different histories would look right and be wrong.
+**After a restart of the exchange** the [client](#the-client-library) asks for the next message it needs, so the books carry on where they were. On a new trading day the books and trades are cleared and filled again from the new stream, and the chosen stock stays chosen. A lost log or an earlier day ends in `broken`, and the service has to be restarted: a book built from two different histories would look right and be wrong.
 
 ## The terminal's three sources
 
@@ -342,36 +342,62 @@ The caller gives each entry a time, and the log raises it if it is earlier than 
 Start it with the example accounts, which have made-up passwords:
 
 ```bash
-cargo run --release -p openbell-exchange -- --config bins/exchange/example.json --log /tmp/openbell.log
+cargo run --release -p openbell-exchange -- --config bins/exchange/example.json --logs target/exchange
 ```
 
-It prints how many messages it replayed, the state fingerprint, and where it listens: orders on port 7900 and the public feed on 7901, on this machine only. Stop it with Ctrl-C, or kill it any way you like. Start it again with the same command and everything is back.
+Make the folder first, with `mkdir -p target/exchange`. It prints how many messages it replayed, the state fingerprint, and where it listens: orders on port 7900 and the public feed on 7901, on this machine only. Stop it with Ctrl-C, or kill it any way you like. Start it again with the same command and everything is back.
 
 | Option | Meaning |
 |---|---|
 | `--config FILE` | Stocks, accounts, play money and passwords |
-| `--log FILE` | The log. Created if it does not exist. Its folder must exist |
-| `--day YYYYMMDD` | The trading day, if not today's date in UTC. Needed to reopen an older log |
-| `--port N`, `--feed-port N` | Other ports. 0 picks a free one |
+| `--logs DIR` | The folder of logs, one file for each trading day, such as `20270104.log`. It must exist |
+| `--now YYYYMMDDTHHMMSS[.sss]` | Start the clock at this UTC time instead of the computer's, and let it run. For tests |
+| `--port N`, `--feed-port N`, `--door-port N` | Other ports. 0 picks a free one. The door is opened only if the config has `door` |
 | `--fingerprints` | Print the state's fingerprint after every message, for the tests |
 
-[The bots](#the-bots) send it orders. To start over, delete the log.
+[The bots](#the-bots) send it orders. To start over, delete the folder of logs.
 
 ### The config file
 
-[`example.json`](../bins/exchange/example.json) shows every field but two, `login_timeout_ms` (10,000 if left out) and `idle_timeout_ms` (15,000). Money is in whole dollars. A username has at most 6 characters and a password at most 10, because SoupBinTCP leaves no more room.
+[`example.json`](../bins/exchange/example.json) shows every field but three: `door`, the [web service's login](stage-2-people.md#how-the-two-programs-talk), `login_timeout_ms` (10,000 if left out) and `idle_timeout_ms` (15,000). Account numbers are 1 to 999, and no username may be a number from 1,000 to 999,999, because those are the door's accounts. Money is in whole dollars. A username has at most 6 characters and a password at most 10, because SoupBinTCP leaves no more room.
 
-**The config sets up a new log only.** On the first start, the stocks, accounts, deposits and market open are saved as commands, in one batch, so a crash keeps all of them or none. Later starts check that the config still describes the same setup, and refuse to start if it does not. Passwords are not part of it and can be changed at any time. The config is tried on a spare engine first, so a mistake in it never reaches the log.
+**The config starts every trading day.** A new log begins with the stocks, accounts, deposits and market open, saved as commands. A restart on the same day checks that the config still describes the same setup, and refuses to start if it does not. Passwords are not part of it and can be changed at any time. The config is tried on a spare engine first, so a mistake in it never reaches a log. A change to stocks or money takes effect on the next day.
+
+### A new trading day
+
+The day is the date in UTC. The engine thread looks at the clock before each batch, and every 100 ms when nothing arrives. When the date has changed:
+
+1. It closes the market, saved in the old log like any command. Waiting orders are cancelled, and the old streams carry the cancellations.
+2. It works out the opening of the new day: the config's setup, then `Join` and `DepositShares` for everyone who joined, with what they closed with. `Engine::carry_over` lists these.
+3. It tries that opening on a spare engine. If anything would be refused, for example because the config dropped a stock that someone holds, the program stops and nothing is lost. Put the stock back and start again.
+4. It creates the new log with the whole opening already in it ([as one step](log-format.md#creating-a-file)).
+5. It builds new streams, makes them current and ends the old ones. A client gets the rest of its stream, then SoupBinTCP's end of session.
+
+Orders still waiting in the queue from the old day are dropped, unconfirmed. Their request numbers must not count against the new day.
+
+The same code runs at start-up when the newest log is older than today, so being switched off over midnight, or for a week, is handled the same way. No log is made for the days in between. A log older than the newest one is never opened again.
+
+| A crash or disk failure | What the next start finds and does |
+|---|---|
+| Before the close is saved | An old log with the market open. Closes it, then makes the new day |
+| After the close, before the new log | A closed old log. Makes the new day |
+| While writing the new log | A `.new` file, which is ignored and overwritten |
+| After the rename | A complete new log. Opens it |
+
+The exchange refuses to start if the newest log is later than its clock, and never goes back a day.
 
 ### The files
 
 | File | What it holds |
 |---|---|
 | `config.rs` | The config file, and the setup commands it means |
-| `clock.rs` | The trading day, and nanoseconds since its midnight |
+| `clock.rs` | The trading day, times of day, and the clock |
+| `logs.rs` | The names in the folder of logs |
+| `today.rs` | The day being traded and its streams |
+| `keys.rs` | The bot keys the web service gave, and the bots logged in with them |
 | `translate.rs` | OUCH bytes to engine commands, and replies back to OUCH |
 | `stream.rs` | Every message sent so far on one session, numbered |
-| `market.rs` | The engine thread: save, apply, publish. Also the replay at start |
+| `market.rs` | The engine thread: save, apply, publish. Also the replay at start, and the new day |
 | `gateway.rs` | Connections: login, reading orders, writing replies |
 | `server.rs` | Opening the log and starting the threads |
 
@@ -384,7 +410,7 @@ connection reader --+
 connection reader --+--> queue (1,024) --> engine thread --> log
 connection reader --+                           |
                                                 v
-                              one stream per account, one for the feed
+                              one stream per account, one for the feed, one for the door
                                                 |
                                    connection writers read from these
 ```
@@ -395,7 +421,13 @@ connection reader --+                           |
 
 **A writer has no queue of its own.** A stream keeps every message already framed as a SoupBinTCP packet, and each writer remembers the number it has reached. It copies at most 64 KiB, lets go of the lock and writes. So a slow reader holds up only itself, and a reconnect is the same code as a live connection, starting further back.
 
-**The streams live in memory** and grow with the log. A restart rebuilds them by replaying it.
+**The streams live in memory** and grow with the log. A restart rebuilds them by replaying it. The stream of a person's bot account is made when they join. The engine thread only adds to streams, so a web service that stops reading never makes it wait.
+
+### The private door
+
+[The design](stage-2-people.md#how-the-two-programs-talk) says what goes through it. `Market::route` decides who hears what, from the command and what the engine answered, so a replay after a restart builds the same door stream.
+
+**Keys** are held in `keys.rs`, only in memory. A login compares the SHA-256 of the offered key with the stored one, looking at every byte whatever the first difference is, so the time taken says nothing about how close a guess was. SHA-256 comes from the `sha2` crate, the usual one in Rust. A bot is checked and recorded under one lock, so a key taken away at the same moment cannot slip past it.
 
 ### Limits
 
@@ -405,6 +437,7 @@ connection reader --+                           |
 | A packet from a client | 1,024 bytes | The connection is closed |
 | Connections not yet logged in | 32 | The oldest is closed |
 | Connections per account | 4 | The login is refused |
+| Door connections | 1 | The login is refused |
 | Feed connections | 16 | The login is refused |
 | Time to log in | 10 seconds in all | The connection is closed |
 | Time without a whole packet from a client | 15 seconds | The connection is closed |
@@ -418,17 +451,20 @@ A client should send a heartbeat every second, as SoupBinTCP says. The server do
 |---|---|
 | "Refuses clients that send faster than they are answered" | It stops reading from them while the queue is full. A client that never reads its replies is closed when a write has been stuck for 15 seconds |
 | Who may read the feed | One separate username and password from the config |
-| Session name | `OB` and the trading day, the same for orders and feed, and the same after a restart |
+| Session name | `OB` and the trading day, the same on every port, and the same after a restart |
+| Connections from before midnight | Each has its own limit by day, so they do not block the new day's. One that stays is closed after 15 seconds |
 | A login asking for number 0 | Starts at the latest message, as SoupBinTCP says |
 | A login asking for a number not yet reached | Starts at the next one, and the reply says so |
 | Bytes that are not OUCH, data sent to the feed, a second login | The connection is closed |
-| Closing the market | Never happens. No command for it is sent |
+| Closing the market | Only at the change of day |
 | OUCH's start of day message | Not sent |
 | An accepted order's state | Always "live", even if it fills or is cancelled at once. The messages that follow say what happened |
 | The log fails | Every connection is closed and the program exits with an error |
-| Midnight | Times keep counting from the trading day's midnight. A restart the next day needs `--day` |
+| The door sends a request it may not make, or bytes that are not one | The door is closed |
+| A `Key` or `KeyOff` for an account nobody has joined | Accepted |
+| A reply for a door account nobody has joined | Only the door hears it |
 
-Times come from the computer's clock. If it goes back, the log keeps the last time, and the engine is given the saved one.
+Times come from the computer's clock. If it goes back within a day, the log keeps the last time, and the engine is given the saved one. A command stamped after its day has ended is given the day's last moment.
 
 ## The client library
 
@@ -439,13 +475,13 @@ Times come from the computer's clock. If it goes back, the log keeps the last ti
 | `connection.rs` | Logging in over SoupBinTCP, reading packets and sending them |
 | `follow.rs` | Reading one stream for as long as the program runs |
 
-`follow` starts a thread that calls a function with each piece of `News`: `Joined`, `Message`, `Lost` or `Failed`. To connect, and to connect again, it:
+`follow` starts a thread that calls a function with each piece of `News`: `NewDay`, `Joined`, `Message`, `Lost` or `Failed`. To connect, and to connect again, it:
 
-1. Logs in once asking for a message number far in the future. The answer says where the stream now ends, so the caller knows how far behind it is.
+1. Logs in once asking for a message number far in the future, in whatever session is current. The answer names the session and says where its stream now ends, so the caller knows how far behind it is. A later trading day gives `NewDay`, and the stream is read from its first message. An earlier day, or a session of another kind, is `Failed`.
 2. Logs in again asking for the last message it received, not the next one.
 3. Checks that the same bytes come back, then passes on what follows.
 
-Step 2 is how a replaced log is caught. A new log that has grown past the old one has a message with the next number, so asking only for that would carry on into a different market. Every message on a stream carries its timestamp, so a different history differs.
+Step 2 is how a replaced log of the same day is caught. A new log that has grown past the old one has a message with the next number, so asking only for that would carry on into a different market. Every message on a stream carries its timestamp, so a different history differs.
 
 ## The bots
 
@@ -459,7 +495,7 @@ One command builds the programs, makes passwords, and starts the exchange, the m
 ./scripts/market.sh
 ```
 
-Stop it with Ctrl-C. Running it again on the same UTC day carries on from the log. It keeps its files in `target/market`, or in a folder given as the first argument. Words after the folder go to the bots, for example `--seconds 60` or `--report 5`.
+Stop it with Ctrl-C. Running it again carries on from its logs: the same day where it stopped, a later day with the people's money and the bots starting afresh. It keeps its files in `target/market`, or in a folder given as the first argument. Words after the folder go to the bots, for example `--seconds 60` or `--report 5`.
 
 To watch in a browser, start the terminal beside it and open the address it prints:
 
@@ -474,7 +510,7 @@ cargo run --release -p openbell-bots -- prepare --market bins/bots/market.json -
 ```
 
 ```bash
-cargo run --release -p openbell-exchange -- --config /tmp/exchange.json --log /tmp/openbell.log
+cargo run --release -p openbell-exchange -- --config /tmp/exchange.json --logs target/exchange
 ```
 
 ```bash
@@ -536,7 +572,9 @@ A request stays in `unanswered` until its reply arrives. The [client library](#t
 
 The [engine ignores a number it has handled](stage-2-exchange.md#how-orders-come-in), so step 2 is safe whether or not the request arrived the first time. A restarted bot program starts from message 1 and rebuilds its cash, shares, orders and next number from its own replies.
 
-If the exchange no longer has what the bot has already received, its log was lost, and the bots stop. They also stop on a wrong password, or if the session has changed, as it does on a new trading day.
+On a new trading day each bot starts again from the config's money and shares, with no orders, as the exchange does. A bot decides nothing until its own replies and the feed are on the same day.
+
+If the exchange no longer has what the bot has already received, its log was lost, and the bots stop. They also stop on a wrong password, or if the exchange is on an earlier day than before.
 
 ### Threads
 
@@ -624,9 +662,9 @@ For each number of clients and each rate it starts a fresh exchange on free port
 | `bins/marketdata/tests/wire.rs`, `options.rs` | The messages against shared examples, command line words and origins |
 | `bins/marketdata/tests/service.rs` | The real service on a small generated file, over a real WebSocket |
 | `bins/marketdata/tests/live.rs` | The live board and watchers on feed bytes from a real engine, with time given by the test |
-| `bins/marketdata/tests/live_service.rs` | The live service against the real exchange: late and slow viewers, a kill and restart, a lost log, a new day |
+| `bins/marketdata/tests/live_service.rs` | The live service against the real exchange: late and slow viewers, a kill and restart, a lost log, an earlier day, a change of day |
 | `bins/marketdata/tests/measure.rs` | Delay and viewer count, [measured](benchmarks.md#the-live-feed-to-viewers) only when asked for |
-| `crates/client/tests/follow.rs` | Reconnecting to a pretend exchange, and refusing one that has a different history |
+| `crates/client/tests/follow.rs` | Reconnecting to a pretend exchange, following a later day, and refusing an earlier one or a different history |
 | `crates/sequencer/tests/log.rs` | The file byte for byte, numbering, times, headers, limits and locking |
 | `crates/sequencer/tests/damage.rs` | A real file cut at every byte, every bit flipped, and damaged lengths |
 | `crates/sequencer/tests/crash/` | A pretend disk with power failures and failing calls, fixed cases and random ones |
@@ -634,7 +672,9 @@ For each number of clients and each rate it starts a fresh exchange on free port
 | `bins/exchange/tests/suite/trading.rs` | Real clients against the real program: trading, every kind of reply, the feed, logins and resuming |
 | `restart.rs`, `config.rs` in the same folder | The same state after a restart, logs that must be refused, and config mistakes |
 | `hostile.rs` | Bad bytes, silent, slow and flooding clients |
-| `failures.rs` | A disk that stalls, fails or refuses a write, and a clock that goes back |
+| `failures.rs` | A disk that stalls, fails or refuses a write, a clock that goes back, and orders waiting at midnight |
+| `door.rs` | Every rule of the private door and of bot keys |
+| `days.rs` | Changes of day: balances carried over, disk failures at every step, and kills around midnight |
 | `crash.rs` | The program killed under load, again and again |
 | `bins/bots/tests/suite/portfolio.rs`, `decisions.rs` | What a bot thinks it can spend, and what makers and takers do, without sockets |
 | `simulation.rs` in the same folder | The real bot code against the real engine in memory, with late replies: 30 minutes of steps, tight budgets, and the same seed twice |

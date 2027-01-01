@@ -118,6 +118,8 @@ While an exchange is matching orders, its own book should show neither, because 
 
 **After hours.** Trading after the close, until 8:00 in the evening. Before and after regular hours fewer people trade, so books are thin and spreads wide.
 
+**Our trading day.** Openbell has no official hours. The market is open all day, and a day is the date in UTC. At midnight it closes, waiting orders are cancelled, and everyone who joined starts the next day with the cash and shares they ended with.
+
 **Opening bell.** The start of normal trading, 9:30 in the morning in New York. The project is named after it.
 
 **Halt.** Trading in a stock is stopped for a while, for example before major news.

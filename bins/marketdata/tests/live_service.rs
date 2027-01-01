@@ -91,18 +91,18 @@ impl Home {
     }
 
     fn log(&self) -> PathBuf {
-        self.path("exchange.log")
+        self.path(&format!("{DAY}.log"))
     }
 
-    fn start(&self, day: &str) -> Exchange {
+    fn start(&self, now: &str) -> Exchange {
         let [orders, feed] = self.ports.map(|port| port.to_string());
         let mut command = Command::new(exchange_program());
         command
             .arg("--config")
             .arg(self.path("exchange.json"))
-            .arg("--log")
-            .arg(self.log())
-            .args(["--day", day, "--port", &orders, "--feed-port", &feed]);
+            .arg("--logs")
+            .arg(self.folder.path())
+            .args(["--now", now, "--port", &orders, "--feed-port", &feed]);
         Exchange {
             process: start_exchange(command),
             orders: ([127, 0, 0, 1], self.ports[0]).into(),
@@ -147,7 +147,7 @@ impl Home {
             trading_day: day,
             rules_version: RULES_VERSION,
         };
-        let log = Log::open(&self.log(), header).unwrap();
+        let log = Log::open(&self.path(&format!("{day}.log")), header).unwrap();
         let mut entries = log.entries();
         let mut engine = Engine::default();
         let mut events = Vec::new();
@@ -296,6 +296,7 @@ fn assert_shows(service: &Service, truth: &Truth) {
 
 const DAY: &str = "20270104";
 const DAY_NUMBER: u32 = 20_270_104;
+const NOON: &str = "20270104T120000";
 
 #[test]
 fn a_viewer_watches_the_exchange_trade_and_a_late_one_sees_the_same() {
@@ -305,7 +306,7 @@ fn a_viewer_watches_the_exchange_trade_and_a_late_one_sees_the_same() {
     assert_eq!(receive(&mut early)["date"], Value::Null);
     assert_eq!(receive(&mut early)["state"], "connecting");
 
-    let mut exchange = home.start(DAY);
+    let mut exchange = home.start(NOON);
     assert_eq!(feed(&mut early, "live")["date"], "2027-01-04");
     listed(&mut early);
     watch(&mut early);
@@ -329,7 +330,7 @@ fn a_viewer_watches_the_exchange_trade_and_a_late_one_sees_the_same() {
 #[test]
 fn a_killed_exchange_is_followed_again_and_ends_with_the_same_books() {
     let home = Home::new();
-    let mut exchange = home.start(DAY);
+    let mut exchange = home.start(NOON);
     let service = home.service("exchange.json");
     let mut viewer = connect(&service);
     listed(&mut viewer);
@@ -340,7 +341,7 @@ fn a_killed_exchange_is_followed_again_and_ends_with_the_same_books() {
     exchange.process.kill();
     feed(&mut viewer, "lost");
     thread::sleep(Duration::from_millis(500));
-    let mut exchange = home.start(DAY);
+    let mut exchange = home.start(NOON);
     feed(&mut viewer, "live");
     trade_once(&home, &exchange, 20);
     thread::sleep(Duration::from_millis(300));
@@ -357,7 +358,7 @@ fn a_killed_exchange_is_followed_again_and_ends_with_the_same_books() {
 #[test]
 fn a_quiet_exchange_does_not_hang_up_on_the_service() {
     let home = Home::new();
-    let exchange = home.start(DAY);
+    let exchange = home.start(NOON);
     let service = home.service("exchange.json");
     let mut viewer = connect(&service);
     listed(&mut viewer);
@@ -392,7 +393,7 @@ fn assert_nothing_is_shown(service: &Service, viewer: &mut Socket, why: &str) {
 #[test]
 fn a_lost_log_is_said_and_no_book_is_shown() {
     let home = Home::new();
-    let mut exchange = home.start(DAY);
+    let mut exchange = home.start(NOON);
     let service = home.service("exchange.json");
     let mut viewer = connect(&service);
     listed(&mut viewer);
@@ -402,22 +403,59 @@ fn a_lost_log_is_said_and_no_book_is_shown() {
 
     exchange.process.kill();
     std::fs::remove_file(home.log()).unwrap();
-    let _exchange = home.start(DAY);
+    let _exchange = home.start(NOON);
     assert_nothing_is_shown(&service, &mut viewer, "lost messages");
 }
 
 #[test]
-fn a_new_trading_day_is_said_and_no_book_is_shown() {
+fn an_earlier_trading_day_is_said_and_no_book_is_shown() {
     let home = Home::new();
-    let mut exchange = home.start(DAY);
+    let mut exchange = home.start(NOON);
     let service = home.service("exchange.json");
     let mut viewer = connect(&service);
     listed(&mut viewer);
 
     exchange.process.kill();
     std::fs::remove_file(home.log()).unwrap();
-    let _exchange = home.start("20270105");
-    assert_nothing_is_shown(&service, &mut viewer, "no longer has the session");
+    let _exchange = home.start("20270103T120000");
+    assert_nothing_is_shown(&service, &mut viewer, "earlier trading day");
+}
+
+#[test]
+fn the_market_carries_on_into_the_next_day_with_empty_books() {
+    let home = Home::new();
+    let mut exchange = home.start("20270104T235950");
+    let service = home.service("exchange.json");
+    let mut viewer = connect(&service);
+    listed(&mut viewer);
+    watch(&mut viewer);
+    trade_once(&home, &exchange, 5);
+    update(&mut viewer, |update| update["last"] != Value::Null);
+
+    let told = until(&mut viewer, |value| {
+        value["type"] == "feed" && value["date"] == "2027-01-05" && value["state"] == "live"
+    });
+    assert_eq!(told["reason"], Value::Null);
+    let stock = until(&mut viewer, |value| value["type"] == "stock");
+    assert_eq!(stock["symbol"], "AAPL");
+    assert_eq!(stock["trades"], json!([]));
+    let empty = update(&mut viewer, |update| update["seeking"] == false);
+    assert_eq!(empty["bids"], json!([]), "{empty}");
+    assert_eq!(empty["asks"], json!([]), "{empty}");
+    assert_eq!(empty["last"], Value::Null);
+    assert_eq!(empty["faults"], 0);
+
+    trade_once(&home, &exchange, 3);
+    update(&mut viewer, |update| {
+        update["last"] != Value::Null && !update["samples"].as_array().unwrap().is_empty()
+    });
+    thread::sleep(Duration::from_millis(300));
+    let (live_trades, _) = late_joiner(&service);
+    exchange.process.kill();
+    let truth = home.truth(DAY_NUMBER + 1);
+    assert!((3..6).contains(&truth.trades.len()));
+    assert_eq!(live_trades, truth.trades);
+    assert_shows(&service, &truth);
 }
 
 #[test]
@@ -425,7 +463,7 @@ fn a_wrong_feed_password_is_said_without_showing_either_password() {
     let home = Home::new();
     let wrong = password();
     home.write_config("wrong.json", &wrong);
-    let _exchange = home.start(DAY);
+    let _exchange = home.start(NOON);
     let service = home.service("wrong.json");
     let mut viewer = connect(&service);
     let told = feed(&mut viewer, "broken");
@@ -437,7 +475,7 @@ fn a_wrong_feed_password_is_said_without_showing_either_password() {
 #[test]
 fn a_viewer_who_stops_reading_holds_nobody_up_and_catches_up_later() {
     let home = Home::new();
-    let mut exchange = home.start(DAY);
+    let mut exchange = home.start(NOON);
     let service = home.service("exchange.json");
     let mut slow = connect(&service);
     listed(&mut slow);

@@ -755,3 +755,82 @@ mod lessons_from_version_one {
         assert_eq!(engine.shares(BEN, 1), holding(90, 0));
     }
 }
+
+#[test]
+fn joining_opens_an_account_with_its_money_in_one_step_and_only_once() {
+    let mut engine = market();
+    let dan = Account(1_000);
+    let join = |amount| Command::Join {
+        account: dan,
+        amount,
+    };
+    assert_eq!(run(&mut engine, join(dollars(100))), []);
+    assert_eq!(engine.cash(dan), Some(holding(dollars(100), 0)));
+    assert!(engine.joined(dan));
+    assert!(!engine.joined(ASHA));
+    for (command, reason) in [
+        (join(dollars(100)), SetupError::AccountExists),
+        (
+            Command::Join {
+                account: ASHA,
+                amount: 1,
+            },
+            SetupError::AccountExists,
+        ),
+        (
+            Command::Join {
+                account: Account(1_001),
+                amount: u64::MAX,
+            },
+            SetupError::TooMuch,
+        ),
+    ] {
+        let before = engine.fingerprint();
+        assert_eq!(
+            run(&mut engine, command),
+            [Event::Refused { command, reason }]
+        );
+        assert_ne!(engine.fingerprint(), before, "a refusal is history too");
+        assert_eq!(engine.cash(dan), Some(holding(dollars(100), 0)));
+        assert_eq!(engine.cash(ASHA), Some(holding(dollars(10_000), 0)));
+        assert_eq!(engine.cash(Account(1_001)), None);
+    }
+}
+
+#[test]
+fn only_those_who_joined_are_carried_over_with_what_they_hold() {
+    let mut engine = market();
+    let (dan, eve) = (Account(1_000), Account(1_001));
+    for account in [eve, dan] {
+        run(
+            &mut engine,
+            Command::Join {
+                account,
+                amount: dollars(1_000),
+            },
+        );
+    }
+    run(&mut engine, sell(ASHA, 1, 30, dollars(10)));
+    run(&mut engine, buy(dan, 1, 20, dollars(10)));
+    assert!(engine.is_open());
+    run(&mut engine, Command::CloseMarket);
+    assert!(!engine.is_open());
+    assert_eq!(
+        engine.carry_over(),
+        [
+            Command::Join {
+                account: dan,
+                amount: dollars(800),
+            },
+            Command::DepositShares {
+                account: dan,
+                symbol: AAA,
+                shares: 20,
+            },
+            Command::Join {
+                account: eve,
+                amount: dollars(1_000),
+            },
+        ]
+    );
+}

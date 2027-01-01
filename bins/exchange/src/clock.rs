@@ -1,11 +1,11 @@
 use std::fmt;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 const SECONDS_IN_A_DAY: u64 = 86_400;
 const NANOS_IN_A_SECOND: u64 = 1_000_000_000;
-const LATEST_TIME: u64 = (1 << 48) - 1;
+const NANOS_IN_A_DAY: u64 = SECONDS_IN_A_DAY * NANOS_IN_A_SECOND;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Day {
     year: u64,
     month: u64,
@@ -32,8 +32,8 @@ impl Day {
     }
 
     #[must_use]
-    pub fn today() -> Self {
-        Self::after_1970(since_1970() / NANOS_IN_A_SECOND / SECONDS_IN_A_DAY)
+    pub fn of(nanos_since_1970: u64) -> Self {
+        Self::after_1970(nanos_since_1970 / NANOS_IN_A_DAY)
     }
 
     #[must_use]
@@ -41,8 +41,14 @@ impl Day {
         u32::try_from(self.year * 10_000 + self.month * 100 + self.day).unwrap_or(u32::MAX)
     }
 
+    pub(crate) fn time_of_day(self, nanos_since_1970: u64) -> u64 {
+        nanos_since_1970
+            .saturating_sub(self.midnight())
+            .min(NANOS_IN_A_DAY - 1)
+    }
+
     fn midnight(self) -> u64 {
-        (self.days_after_1970() * SECONDS_IN_A_DAY).saturating_mul(NANOS_IN_A_SECOND)
+        self.days_after_1970().saturating_mul(NANOS_IN_A_DAY)
     }
 
     fn days_after_1970(self) -> u64 {
@@ -80,9 +86,39 @@ impl fmt::Display for Day {
     }
 }
 
-pub fn wall_clock(day: Day) -> impl FnMut() -> u64 + Send {
-    let midnight = day.midnight();
-    move || since_1970().saturating_sub(midnight).min(LATEST_TIME)
+#[must_use]
+pub fn parse_time(text: &str) -> Option<u64> {
+    let (date, time) = text.split_once('T')?;
+    let (time, millis) = match time.split_once('.') {
+        Some((time, millis)) => (time, digits(millis, 3)?),
+        None => (time, 0),
+    };
+    let time = digits(time, 6)?;
+    let (hours, minutes, seconds) = (time / 10_000, time / 100 % 100, time % 100);
+    if hours > 23 || minutes > 59 || seconds > 59 {
+        return None;
+    }
+    let seconds = hours * 3_600 + minutes * 60 + seconds;
+    Day::parse(date)?
+        .midnight()
+        .checked_add(seconds * NANOS_IN_A_SECOND + millis * 1_000_000)
+}
+
+fn digits(text: &str, length: usize) -> Option<u64> {
+    let valid = text.len() == length && text.bytes().all(|byte| byte.is_ascii_digit());
+    valid.then(|| text.parse().ok()).flatten()
+}
+
+pub fn wall_clock() -> impl FnMut() -> u64 + Send {
+    since_1970
+}
+
+pub fn clock_from(start: u64) -> impl FnMut() -> u64 + Send {
+    let began = Instant::now();
+    move || {
+        let passed = u64::try_from(began.elapsed().as_nanos()).unwrap_or(u64::MAX);
+        start.saturating_add(passed)
+    }
 }
 
 fn since_1970() -> u64 {
