@@ -2,7 +2,6 @@ use std::collections::{BTreeMap, VecDeque};
 use std::io::{self, Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::mpsc::SyncSender;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -64,11 +63,20 @@ struct Login<'a> {
     bot: Option<Admitted<'a>>,
 }
 
+pub(crate) type Take = Box<dyn Fn(Day, Command) -> bool + Send + Sync>;
+
+#[derive(Default)]
+struct Doors {
+    open: bool,
+    sockets: BTreeMap<u64, TcpStream>,
+}
+
 pub(crate) struct Gateway {
     config: Config,
     current: Arc<Current>,
     keys: Keys,
-    commands: SyncSender<(Day, Command)>,
+    take: Take,
+    doors: Mutex<Doors>,
     logging_in: Mutex<VecDeque<(u64, TcpStream)>>,
     connected: Mutex<BTreeMap<(Who, Day), usize>>,
     connections: AtomicU64,
@@ -126,19 +134,28 @@ impl Packets {
 }
 
 impl Gateway {
-    pub(crate) fn new(
-        config: Config,
-        current: Arc<Current>,
-        commands: SyncSender<(Day, Command)>,
-    ) -> Self {
+    pub(crate) fn new(config: Config, current: Arc<Current>, take: Take) -> Self {
         Self {
             config,
             current,
             keys: Keys::default(),
-            commands,
+            take,
+            doors: Mutex::default(),
             logging_in: Mutex::default(),
             connected: Mutex::default(),
             connections: AtomicU64::new(0),
+        }
+    }
+
+    pub(crate) fn open(&self) {
+        lock(&self.doors).open = true;
+    }
+
+    pub(crate) fn close(&self) {
+        let mut doors = lock(&self.doors);
+        doors.open = false;
+        for socket in doors.sockets.values() {
+            let _closed = socket.shutdown(Shutdown::Both);
         }
     }
 
@@ -148,22 +165,41 @@ impl Gateway {
                 thread::sleep(AFTER_A_FAILED_ACCEPT);
                 continue;
             };
-            let Ok(number) = self.wait_for_login(&socket) else {
+            let Some(number) = self.let_in(&socket) else {
                 continue;
             };
+            if self.wait_for_login(&socket, number).is_err() {
+                self.gone(number);
+                continue;
+            }
             let gateway = Arc::clone(&self);
             let spawned = thread::Builder::new().spawn(move || {
                 gateway.serve(socket, port, number);
                 gateway.stop_waiting(number);
+                gateway.gone(number);
             });
             if spawned.is_err() {
                 self.stop_waiting(number);
+                self.gone(number);
             }
         }
     }
 
-    fn wait_for_login(&self, socket: &TcpStream) -> io::Result<u64> {
+    fn let_in(&self, socket: &TcpStream) -> Option<u64> {
         let number = self.connections.fetch_add(1, Ordering::SeqCst);
+        let mut doors = lock(&self.doors);
+        if !doors.open {
+            return None;
+        }
+        doors.sockets.insert(number, socket.try_clone().ok()?);
+        Some(number)
+    }
+
+    fn gone(&self, number: u64) {
+        lock(&self.doors).sockets.remove(&number);
+    }
+
+    fn wait_for_login(&self, socket: &TcpStream, number: u64) -> io::Result<()> {
         let clone = socket.try_clone()?;
         let mut logging_in = lock(&self.logging_in);
         if logging_in.len() >= MOST_LOGGING_IN
@@ -172,7 +208,7 @@ impl Gateway {
             let _closed = oldest.shutdown(Shutdown::Both);
         }
         logging_in.push_back((number, clone));
-        Ok(number)
+        Ok(())
     }
 
     fn stop_waiting(&self, number: u64) {
@@ -374,7 +410,7 @@ impl Gateway {
 
     fn order(&self, day: Day, account: Account, message: &[u8]) -> bool {
         match translate::command(account, message) {
-            Ok(Some(command)) => self.commands.send((day, command)).is_ok(),
+            Ok(Some(command)) => (self.take)(day, command),
             Ok(None) => true,
             Err(_) => false,
         }
@@ -392,7 +428,7 @@ impl Gateway {
                     account,
                     amount: cash,
                 };
-                self.commands.send((day, command)).is_ok()
+                (self.take)(day, command)
             }),
             Ok(door::Request::Order { account, message }) => {
                 allowed(account).is_some_and(|account| self.order(day, account, message))

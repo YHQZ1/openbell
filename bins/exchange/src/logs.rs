@@ -10,14 +10,19 @@ pub(crate) fn path(folder: &Path, day: Day) -> PathBuf {
 }
 
 pub(crate) fn newest(folder: &Path) -> io::Result<Option<Day>> {
-    let mut newest = None;
+    Ok(days(folder)?.pop())
+}
+
+pub(crate) fn days(folder: &Path) -> io::Result<Vec<Day>> {
+    let mut days = Vec::new();
     for entry in std::fs::read_dir(folder)? {
         let name = entry?.file_name();
         let day = name
             .to_str()
             .and_then(|name| name.strip_suffix(EXTENSION))
             .and_then(Day::parse);
-        newest = newest.max(day);
+        days.extend(day);
     }
-    Ok(newest)
+    days.sort_unstable();
+    Ok(days)
 }

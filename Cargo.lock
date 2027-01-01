@@ -1295,6 +1295,7 @@ dependencies = [
  "crc32fast",
  "openbell-engine",
  "openbell-protocol",
+ "openbell-raft",
  "openbell-replay",
  "openbell-sequencer",
  "serde",

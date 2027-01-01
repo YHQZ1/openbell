@@ -1,5 +1,6 @@
 mod common;
 
+mod cluster;
 mod config;
 mod crash;
 mod days;

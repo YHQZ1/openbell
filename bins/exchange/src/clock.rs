@@ -31,6 +31,18 @@ impl Day {
         real.then_some(day)
     }
 
+    pub(crate) fn numbered(number: u32) -> Option<Self> {
+        Self::parse(&format!("{number:08}"))
+    }
+
+    pub(crate) fn engine_time(self, stored: u64) -> u64 {
+        if stored < NANOS_IN_A_DAY {
+            stored
+        } else {
+            self.time_of_day(stored)
+        }
+    }
+
     #[must_use]
     pub fn of(nanos_since_1970: u64) -> Self {
         Self::after_1970(nanos_since_1970 / NANOS_IN_A_DAY)

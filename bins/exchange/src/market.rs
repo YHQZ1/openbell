@@ -1,58 +1,22 @@
-use std::collections::BTreeSet;
 use std::io::Write;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::Duration;
 
-use openbell_engine::{Account, Command, Engine, Event, RULES_VERSION};
-use openbell_protocol::door;
-use openbell_sequencer::{Disk, Entry, Header, Log, Mark};
+use openbell_engine::{Account, Command, Engine, RULES_VERSION};
+use openbell_sequencer::{Disk, Header, Log, Mark};
 
+use crate::book::Book;
 use crate::clock::Day;
 use crate::config::try_out;
+use crate::entry::Entry;
 use crate::logs;
 use crate::server::{Clock, Error};
-use crate::today::{Current, To, Today};
-use crate::translate::outbound;
+use crate::today::Current;
 
 const MOST_IN_A_BATCH: usize = 1_000;
-const TERM: u64 = 1;
 const LOOKS_AT_THE_CLOCK_EVERY: Duration = Duration::from_millis(100);
-
-#[derive(Default)]
-struct Outbox {
-    bytes: Vec<u8>,
-    messages: Vec<(To, usize)>,
-}
-
-impl Outbox {
-    fn put(&mut self, to: To, write: impl FnOnce(&mut Vec<u8>)) {
-        write(&mut self.bytes);
-        self.messages.push((to, self.bytes.len()));
-    }
-
-    fn deliver(&mut self, today: &Today) {
-        let mut start = 0;
-        let mut touched = BTreeSet::new();
-        for &(to, end) in &self.messages {
-            today.stream(to).push(&self.bytes[start..end]);
-            touched.insert(to);
-            start = end;
-        }
-        for to in touched {
-            today.stream(to).announce();
-        }
-        self.bytes.clear();
-        self.messages.clear();
-    }
-}
-
-struct Book<D: Disk> {
-    today: Arc<Today>,
-    log: Log<D::File>,
-    engine: Engine,
-}
 
 pub(crate) struct Started<D: Disk> {
     pub(crate) market: Market<D>,
@@ -68,9 +32,8 @@ pub(crate) struct Market<D: Disk> {
     clock: Clock,
     trace: Option<Box<dyn Write + Send>>,
     current: Arc<Current>,
-    book: Book<D>,
-    events: Vec<Event>,
-    outbox: Outbox,
+    log: Log<D::File>,
+    book: Book,
 }
 
 impl<D: Disk> Market<D> {
@@ -94,7 +57,7 @@ impl<D: Disk> Market<D> {
             None => create(&disk, &folder, day, Mark::default(), &setup, now)?,
         };
         let discarded_bytes = log.discarded_bytes();
-        let first = Arc::new(Today::new(day, accounts.iter().copied()));
+        let book = Book::new(day, &accounts);
         let mut market = Self {
             disk,
             folder,
@@ -102,14 +65,9 @@ impl<D: Disk> Market<D> {
             accounts,
             clock,
             trace,
-            current: Arc::new(Current::new(Arc::clone(&first))),
-            book: Book {
-                today: first,
-                log,
-                engine: Engine::default(),
-            },
-            events: Vec::new(),
-            outbox: Outbox::default(),
+            current: Arc::new(Current::new(Arc::clone(&book.today))),
+            log,
+            book,
         };
         let applied = market.replay(day == today)?;
         if day < today {
@@ -125,7 +83,7 @@ impl<D: Disk> Market<D> {
     }
 
     pub(crate) fn messages(&self) -> u64 {
-        self.book.log.end().number - self.book.log.previous().number
+        self.log.end().number - self.log.previous().number
     }
 
     pub(crate) fn fingerprint(&self) -> u64 {
@@ -176,17 +134,9 @@ impl<D: Disk> Market<D> {
         opening.extend(self.book.engine.carry_over());
         try_out(&opening).map_err(Error::NewDay)?;
         let now = (self.clock)();
-        let previous = self.book.log.end();
-        let log = create(&self.disk, &self.folder, day, previous, &opening, now)?;
-        let today = Arc::new(Today::new(day, self.accounts.iter().copied()));
-        let ended = std::mem::replace(
-            &mut self.book,
-            Book {
-                today,
-                log,
-                engine: Engine::default(),
-            },
-        );
+        let previous = self.log.end();
+        self.log = create(&self.disk, &self.folder, day, previous, &opening, now)?;
+        let ended = std::mem::replace(&mut self.book, Book::new(day, &self.accounts));
         self.replay(false)?;
         self.current.set(Arc::clone(&self.book.today));
         ended.today.end();
@@ -197,8 +147,8 @@ impl<D: Disk> Market<D> {
         write_line(&mut self.trace, format_args!("day {}", self.book.today.day))?;
         let mut expected = self.setup.iter().filter(|_| check_setup);
         let mut applied = 0;
-        let mut opening = self.book.log.opening();
-        let mut entries = self.book.log.entries();
+        let mut opening = self.log.opening();
+        let mut entries = self.log.entries();
         loop {
             let (number, time, bytes) = if let Some(entry) = opening.next_entry()? {
                 (None, entry.time, entry.bytes)
@@ -207,22 +157,20 @@ impl<D: Disk> Market<D> {
             } else {
                 break;
             };
-            let command = Command::decode(bytes).map_err(Error::Command)?;
+            let command = match Entry::decode(bytes).map_err(Error::Command)? {
+                Entry::Command(command) => command,
+                Entry::Empty | Entry::NewDay(_) => continue,
+            };
             if expected.next().is_some_and(|expected| *expected != command) {
                 return Err(Error::SetupChanged);
             }
-            self.book.engine.apply(time, &command, &mut self.events);
+            self.book
+                .apply(self.book.today.day.engine_time(time), &command);
             applied += 1;
             if let Some(number) = number {
                 write_state(&mut self.trace, number, &self.book.engine)?;
             }
-            route(
-                &command,
-                &self.book.engine,
-                &mut self.events,
-                &mut self.outbox,
-            );
-            self.outbox.deliver(&self.book.today);
+            self.book.deliver();
         }
         flush(&mut self.trace)?;
         Ok(applied)
@@ -234,28 +182,19 @@ impl<D: Disk> Market<D> {
             .iter()
             .map(|_| day.time_of_day((self.clock)()))
             .collect();
-        let stamps = with_entries(commands, &times, |entries| {
-            self.book.log.append(TERM, entries)
-        })?;
+        let term = self.log.end().term.max(1);
+        let stamps = with_entries(commands, &times, |entries| self.log.append(term, entries))?;
         for (command, stamp) in commands.iter().zip(stamps) {
-            self.book
-                .engine
-                .apply(stamp.time, command, &mut self.events);
+            self.book.apply(day.engine_time(stamp.time), command);
             write_state(&mut self.trace, stamp.number, &self.book.engine)?;
-            route(
-                command,
-                &self.book.engine,
-                &mut self.events,
-                &mut self.outbox,
-            );
         }
         flush(&mut self.trace)?;
-        self.outbox.deliver(&self.book.today);
+        self.book.deliver();
         Ok(())
     }
 }
 
-fn header(day: Day) -> Header {
+pub(crate) fn header(day: Day) -> Header {
     Header {
         trading_day: day.number(),
         rules_version: RULES_VERSION,
@@ -277,7 +216,11 @@ fn create<D: Disk>(
     })?)
 }
 
-fn with_entries<T>(commands: &[Command], times: &[u64], take: impl FnOnce(&[Entry<'_>]) -> T) -> T {
+fn with_entries<T>(
+    commands: &[Command],
+    times: &[u64],
+    take: impl FnOnce(&[openbell_sequencer::Entry<'_>]) -> T,
+) -> T {
     let mut bytes = Vec::new();
     let mut ends = Vec::with_capacity(commands.len());
     for command in commands {
@@ -285,11 +228,11 @@ fn with_entries<T>(commands: &[Command], times: &[u64], take: impl FnOnce(&[Entr
         ends.push(bytes.len());
     }
     let mut start = 0;
-    let entries: Vec<Entry<'_>> = ends
+    let entries: Vec<openbell_sequencer::Entry<'_>> = ends
         .iter()
         .zip(times)
         .map(|(&end, &time)| {
-            let entry = Entry {
+            let entry = openbell_sequencer::Entry {
                 time,
                 bytes: &bytes[start..end],
             };
@@ -300,7 +243,7 @@ fn with_entries<T>(commands: &[Command], times: &[u64], take: impl FnOnce(&[Entr
     take(&entries)
 }
 
-fn write_line(
+pub(crate) fn write_line(
     to: &mut Option<Box<dyn Write + Send>>,
     line: std::fmt::Arguments<'_>,
 ) -> Result<(), Error> {
@@ -310,7 +253,7 @@ fn write_line(
     Ok(())
 }
 
-fn write_state(
+pub(crate) fn write_state(
     to: &mut Option<Box<dyn Write + Send>>,
     number: u64,
     engine: &Engine,
@@ -322,71 +265,8 @@ fn write_state(
     Ok(())
 }
 
-fn flush(to: &mut Option<Box<dyn Write + Send>>) -> Result<(), Error> {
+pub(crate) fn flush(to: &mut Option<Box<dyn Write + Send>>) -> Result<(), Error> {
     to.as_mut()
         .map_or(Ok(()), |to| to.flush())
         .map_err(Error::Trace)
-}
-
-fn route(command: &Command, engine: &Engine, events: &mut Vec<Event>, outbox: &mut Outbox) {
-    let refused = events
-        .iter()
-        .any(|event| matches!(event, Event::Refused { .. }));
-    match *command {
-        Command::Join { account, amount } => {
-            let account_number = account.0;
-            let reply = if refused {
-                door::Reply::JoinRefused {
-                    account: account_number,
-                }
-            } else {
-                door::Reply::Joined {
-                    account: account_number,
-                    cash: amount,
-                }
-            };
-            outbox.put(To::Door, |bytes| reply.encode(bytes));
-        }
-        Command::DepositShares {
-            account,
-            symbol,
-            shares,
-        } if !refused && engine.joined(account) => {
-            let reply = door::Reply::Holds {
-                account: account.0,
-                symbol,
-                shares,
-            };
-            outbox.put(To::Door, |bytes| reply.encode(bytes));
-        }
-        _ => {}
-    }
-    for event in events.drain(..) {
-        match event {
-            Event::Reply(reply) => {
-                let mut message = Vec::new();
-                outbound(&reply).encode(&mut message);
-                let account = reply.account;
-                let through_the_door = account.0 >= door::FIRST_ACCOUNT;
-                if !through_the_door || engine.joined(account) {
-                    outbox.put(To::Account(account), |bytes| {
-                        bytes.extend_from_slice(&message);
-                    });
-                }
-                if through_the_door {
-                    let reply = door::Reply::Order {
-                        account: account.0,
-                        message: &message,
-                    };
-                    outbox.put(To::Door, |bytes| reply.encode(bytes));
-                }
-            }
-            Event::Feed(message) => outbox.put(To::Feed, |bytes| {
-                message
-                    .encode(bytes)
-                    .expect("the engine publishes only what ITCH can carry");
-            }),
-            Event::Refused { .. } => {}
-        }
-    }
 }

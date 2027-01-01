@@ -157,6 +157,7 @@ pub(crate) fn try_serve(
         door: Some(TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap()),
         clock,
         trace: None,
+        cluster: None,
     };
     Server::start(
         switch.clone(),
