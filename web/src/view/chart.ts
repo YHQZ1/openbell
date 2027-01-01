@@ -7,6 +7,7 @@ const MARGIN_ROWS = 14;
 const SNAP_ROWS = 10;
 const NEAR_SHARE = 0.05;
 const NEAR_TICKS = 100;
+const COVERED_LEVELS = 8;
 
 export interface PriceRange {
   readonly low: number;
@@ -52,10 +53,6 @@ function niceSizes(base: number): number[] {
 
 export function priceRange(samples: readonly Sample[]): PriceRange {
   const reference = samples.findLast((sample) => sample.last !== undefined)?.last;
-  const near =
-    reference === undefined
-      ? Infinity
-      : Math.max(reference * NEAR_SHARE, NEAR_TICKS * tickAt(reference));
   let low = Infinity;
   let high = -Infinity;
   const cover = (price: number) => {
@@ -64,9 +61,13 @@ export function priceRange(samples: readonly Sample[]): PriceRange {
   };
   for (const sample of samples) {
     if (sample.last !== undefined) cover(sample.last);
-    for (const best of [sample.bids[0], sample.asks[0]]) {
-      if (best === undefined) continue;
-      if (reference === undefined || Math.abs(best - reference) <= near) cover(best);
+    for (const side of [sample.bids, sample.asks]) {
+      const anchor = reference ?? side[0] ?? 0;
+      const near = Math.max(anchor * NEAR_SHARE, NEAR_TICKS * tickAt(anchor));
+      for (let at = 0; at < Math.min(side.length, COVERED_LEVELS * 2); at += 2) {
+        const price = side[at] ?? 0;
+        if (Math.abs(price - anchor) <= near) cover(price);
+      }
     }
   }
   if (low > high) return { low: 0, high: 1000, step: 100 };

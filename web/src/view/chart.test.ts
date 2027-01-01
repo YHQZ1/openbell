@@ -75,7 +75,7 @@ describe('price scale', () => {
 
   it('covers every quote with a margin, on round prices', () => {
     expect(priceRange([sample(0, 23_400, 23_500)])).toEqual({
-      low: 22_000,
+      low: 21_000,
       high: 25_000,
       step: 100,
     });
@@ -107,6 +107,16 @@ describe('price scale', () => {
     expect(stub.step).toBe(100);
     expect(priceRange([quote(2_000_000, 100, 2_000_100)]).low).toBeGreaterThan(1_900_000);
     expect(priceRange([quote(2_000_000, 1_950_000, 2_050_000)]).low).toBeLessThanOrEqual(1_950_000);
+  });
+
+  it('covers the nearest levels of each side, and no deeper than that', () => {
+    const at = (prices: number[]) => ladder(prices.map((price) => ({ price, shares: 1 })));
+    const deep = {
+      ...quote(1_600),
+      bids: at([1_590, 1_580, 1_570, 1_560, 1_550, 1_540, 1_530, 1_520, 1_501]),
+      asks: at([1_610, 1_620, 1_630, 1_640, 1_650, 1_660, 1_670, 1_690, 1_699]),
+    };
+    expect(priceRange([deep])).toEqual({ low: 1_480, high: 1_720, step: 2 });
   });
 
   it('covers every price that traded, however far it moved', () => {

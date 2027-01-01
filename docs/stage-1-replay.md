@@ -124,7 +124,7 @@ cargo run --release -p openbell-marketdata -- data/07302019-slice.gz --from 04:0
 
 **Missing values.** A recorded file has no company names and no previous close. The screen shows them as missing and does not invent them.
 
-**Depth heatmap on real prices.** US stocks are quoted in cents at $1 and above, and in hundredths of a cent below. One heatmap row covers as many of these steps as are needed to keep at most 160 rows, and adds up the shares inside it. The price range always covers the traded prices. Quotes more than 5% (or 100 steps) from the last trade are left off, so one far-off order does not flatten the chart. Before the first trade, every best quote is covered.
+**Depth heatmap on real prices.** US stocks are quoted in cents at $1 and above, and in hundredths of a cent below. One heatmap row covers as many of these steps as are needed to keep at most 160 rows, and adds up the shares inside it. The price range always covers the traded prices and the 8 best levels on each side. Levels more than 5% (or 100 steps) from the last trade are left off, so one far-off order does not flatten the chart. Before the first trade, each side is measured from its own best price, so both best quotes are always covered.
 
 ## Done when
 
