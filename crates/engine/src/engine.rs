@@ -117,8 +117,8 @@ impl Engine {
 
     #[must_use]
     pub fn book(&self, locate: u16) -> Option<&Book> {
-        let index = usize::from(locate).checked_sub(1)?;
-        self.stocks.get(index).map(|stock| &stock.book)
+        let position = usize::from(locate).checked_sub(1)?;
+        self.stocks.get(position).map(|stock| &stock.book)
     }
 
     #[must_use]
@@ -167,10 +167,12 @@ impl Engine {
         hash.finish()
     }
 
-    pub(crate) fn stock(&mut self, locate: u16) -> &mut Stock {
-        &mut self.stocks[usize::from(locate)
-            .checked_sub(1)
-            .expect("stocks are numbered from 1")]
+    pub(crate) fn stock(&self, locate: u16) -> &Stock {
+        &self.stocks[index(locate)]
+    }
+
+    pub(crate) fn stock_mut(&mut self, locate: u16) -> &mut Stock {
+        &mut self.stocks[index(locate)]
     }
 
     fn add_stock(
@@ -236,12 +238,12 @@ impl Engine {
         if !self.accounts.contains_key(&account) {
             return Err(SetupError::UnknownAccount);
         }
-        let stock = self.stock(locate);
+        let stock = self.stock_mut(locate);
         stock.shares_deposited = stock
             .shares_deposited
             .checked_add(shares)
             .ok_or(SetupError::TooMuch)?;
-        self.account(account)
+        self.account_mut(account)
             .shares
             .entry(locate)
             .or_default()
@@ -249,7 +251,7 @@ impl Engine {
         Ok(())
     }
 
-    pub(crate) fn account(&mut self, account: Account) -> &mut AccountState {
+    pub(crate) fn account_mut(&mut self, account: Account) -> &mut AccountState {
         self.accounts
             .get_mut(&account)
             .expect("the account was opened")
@@ -285,6 +287,12 @@ impl Engine {
         events.push(system_event(time, END_OF_MARKET_HOURS));
         Ok(())
     }
+}
+
+fn index(locate: u16) -> usize {
+    usize::from(locate)
+        .checked_sub(1)
+        .expect("stocks are numbered from 1")
 }
 
 fn refused(command: &Command, result: Result<(), SetupError>, events: &mut Vec<Event>) {

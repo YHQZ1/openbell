@@ -1,6 +1,6 @@
 # Code guide
 
-The code has no comments, so this guide explains how to read it. Start with `frame.rs`, then `itch.rs`, then the order book in `crates/book`, then the replay tool: `lib.rs` and `main.rs`. The [market data service](#the-market-data-service) and the terminal come last.
+The code has no comments, so this guide explains how to read it. Start with `frame.rs`, then `itch.rs`, then the order book in `crates/book`, then the replay tool: `lib.rs` and `main.rs`. The [matching engine](#the-matching-engine) builds on the order book and can be read next. The [market data service](#the-market-data-service) and the terminal come last.
 
 ## How the pieces connect
 
@@ -158,6 +158,53 @@ To delete the middle one, look up its position, then point 0 and 2 at each other
 
 **The two `expect` calls that guard totals, and the one in `queue_mut`,** can fail only if the book itself has a bug. Stopping is better than carrying on with a wrong book.
 
+## The matching engine
+
+`crates/engine` is our own exchange: accounts, orders, trades and money. The rules it follows are in the [stage 2 design](stage-2-exchange.md#how-the-parts-fit). No program uses it yet.
+
+There is one way in:
+
+```rust
+pub fn apply(&mut self, time: u64, command: &Command, events: &mut Vec<Event>)
+```
+
+It returns nothing. A refusal is an event like any other, and the events are added to the end of the list the caller passes in.
+
+| File | What it holds |
+|---|---|
+| `command.rs` | Everything that can be asked, and its bytes in the log |
+| `event.rs` | Replies to one account, public feed messages, refused setup commands, and how each is hashed |
+| `account.rs` | `Holding`: a total and the part set aside |
+| `engine.rs` | The state, the setup commands, the market opening and closing, and the fingerprint |
+| `trading.rs` | Enter, replace, cancel and matching |
+
+**Read `enter` first.** It uses up the request number, checks the order, sets money or shares aside, says "accepted" and calls `execute`. `execute` takes the first order in line on the other side while the price is acceptable, then either leaves the rest in the book or cancels it.
+
+**Each fact is kept once.** A waiting order's side, price and open shares live in the book. `orders` adds what the book does not know: whose it is, its request number and what has filled. Each account's `live` map finds the order number from a request number.
+
+**Money.** A buy sets aside `shares * limit price`, and a sell sets aside the shares. Every way of leaving the book goes through `remove`, which releases exactly that. A fill releases at the order's own limit and pays the trade price, so a better price needs no separate refund.
+
+**Why no balance can overflow.** A trade only moves money from one account to another. So the engine counts everything ever deposited, and refuses a deposit that would take that count past 64 bits. No account can then hold more than fits. Shares work the same way, counted for each stock. The dearest order, 999,999 shares at $199,999.99, costs about 2 × 10^15 ten-thousandths of a dollar, far below the limit of about 1.8 × 10^19.
+
+**Determinism.** Every map is a `BTreeMap`, which is read in key order. `clippy.toml` in the crate forbids hash maps, clocks and threads, and `lib.rs` also forbids floating point and unchecked arithmetic.
+
+**The fingerprint.** Each event is hashed as it happens into a running hash. `fingerprint` takes a copy and adds the books, accounts and counters. The bytes are written out by hand, because Rust's built-in hashing may change between compiler versions. The hash itself is `Fnv1a` in `crates/book`, shared with the replay tool.
+
+**Where the design says nothing,** the engine does this:
+
+| Case | What happens |
+|---|---|
+| A new order or refusal for an account that was never opened | Rejected as an unknown account, and no number is recorded |
+| A replace or cancel for such an account | Ignored |
+| An order wrong in several ways | The first of: unknown stock, market not open, size, price, money |
+| A replace with a used number and invalid details | Ignored, so a resend can never cancel anything |
+| Closing a market that is not open | Refused |
+| A deposit or stock that cannot be taken | Refused. Stocks run out after 65,535 |
+| Cancel's "intended size" | The order's total size, counting what has filled, as in OUCH |
+| A day replacement that meets an order on the other side | The old order leaves the feed, the fills follow, and any rest is added again |
+| A day replacement that meets nothing | One `OrderReplaced` message |
+| One trade | A reply to the new order, then to the waiting one, then the feed |
+
 ## The replay library
 
 `bins/replay/src/lib.rs` is a library so that tests can feed it messages without a file. `Market` owns one book per stock and `apply` takes one parsed message. What each check means is in the [design](stage-1-replay.md#replay-checks-first-version).
@@ -225,6 +272,10 @@ The screen only knows the `MarketSource` interface in [types.ts](../web/src/mark
 | `lib.rs` in `crates/book`, at the bottom | Freed positions are reused |
 | `crates/book/tests/book.rs` | Each book action, each refusal, and the old bugs from [lessons](lessons-from-v1.md) |
 | `crates/book/tests/matches_slow_book.rs` | Random actions give the same result as a slow book that keeps a plain list |
+| `hash.rs` in `crates/book`, at the bottom | The hash gives its published values |
+| `crates/engine/tests/suite/rules.rs` | The example in the design, each rule, and the old bugs |
+| `crates/engine/tests/suite/matches_reference.rs` | Random days against a second, slow engine, with the money, replay and feed checks |
+| `crates/engine/tests/suite/commands.rs`, `replay.rs` | The command bytes, and the fingerprint, including one pinned value |
 | `bins/replay/tests/market.rs` | Hand-built messages through each rule, and the state hash, including one pinned value |
 | `bins/replay/tests/replay.rs` | The real program, run on small files it creates |
 | `bins/marketdata/tests/viewer.rs` | Pacing, sampling, grouping and commands, with time given by the test |

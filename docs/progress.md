@@ -24,7 +24,7 @@ Last updated: 1 January 2027
 
 - [x] Design, approved by the owner
 - [x] OUCH, SoupBinTCP and writing ITCH
-- [ ] Matching engine
+- [x] Matching engine
 - [ ] Log
 - [ ] One program, with restart and crash tests
 - [ ] Bots and the first load test
@@ -62,3 +62,5 @@ Last updated: 1 January 2027
 **1 January 2027.** Added [coverage reports](testing.md#coverage). The first one showed that no test pressed a key, clicked a button or drew a chart in the terminal. New tests do, which took its line coverage from 69% to 92%, and they caught all 12 bugs planted to test them.
 
 **1 January 2027.** `crates/protocol` now reads and writes OUCH 5.0 and SoupBinTCP 3.00, and writes ITCH. Review checked the reply layouts against the spec and planted 19 bugs, all caught. Nothing outside this project has talked to it yet, so a misreading of the spec that the tests share would not show.
+
+**1 January 2027.** Built the matching engine in `crates/engine`. It agreed with a slow, separately written version over 40,000 random days, and review planted 24 bugs, all caught. No program uses it yet, and its fingerprint has been checked for the same value on the Mac and in CI on Linux.

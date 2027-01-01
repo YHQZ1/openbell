@@ -47,7 +47,7 @@ impl Engine {
                 return;
             }
         };
-        self.account(account)
+        self.account_mut(account)
             .backing(side, locate)
             .set_aside(needed(side, shares, limit));
         let number = self.next_order();
@@ -124,7 +124,7 @@ impl Engine {
             .checked_sub(old.filled)
             .expect("the new size is larger than what has filled");
 
-        let state = self.account(account);
+        let state = self.account_mut(account);
         state.last_request = request;
         let side = resting.side;
         let free_without_original = state
@@ -138,7 +138,7 @@ impl Engine {
         }
 
         self.remove(old_number, resting.shares);
-        self.account(account)
+        self.account_mut(account)
             .backing(side, old.locate)
             .set_aside(needed(side, open, limit));
         let number = self.next_order();
@@ -293,7 +293,7 @@ impl Engine {
     }
 
     fn check(
-        &mut self,
+        &self,
         account: Account,
         side: Side,
         shares: u32,
@@ -311,7 +311,7 @@ impl Engine {
             return Err(RejectReason::InvalidSize);
         }
         let limit = valid_price(price).ok_or(RejectReason::InvalidPrice)?;
-        if needed(side, shares, limit) > self.account(account).free(side, locate) {
+        if needed(side, shares, limit) > self.accounts[&account].free(side, locate) {
             return Err(not_enough(side));
         }
         Ok((locate, limit))
@@ -349,7 +349,7 @@ impl Engine {
                 ));
             }
             TimeInForce::ImmediateOrCancel => {
-                self.account(owner.account)
+                self.account_mut(owner.account)
                     .backing(incoming.side, owner.locate)
                     .release(needed(incoming.side, incoming.open, incoming.price));
                 events.push(reply(
@@ -366,7 +366,7 @@ impl Engine {
         }
     }
 
-    fn first_match(&mut self, incoming: &Incoming) -> Option<Order> {
+    fn first_match(&self, incoming: &Incoming) -> Option<Order> {
         let other = match incoming.side {
             Side::Buy => Side::Sell,
             Side::Sell => Side::Buy,
@@ -424,7 +424,7 @@ impl Engine {
                 .checked_add(shares)
                 .expect("an order's size fits in 32 bits");
         }
-        self.account(incoming.owner.account)
+        self.account_mut(incoming.owner.account)
             .backing(incoming.side, locate)
             .release(needed(incoming.side, shares, incoming.price));
         incoming.open = incoming
@@ -442,14 +442,14 @@ impl Engine {
             Side::Sell => (waiting.account, incoming.owner.account),
         };
         let money = cost(shares, price);
-        let buyer = self.account(buyer);
+        let buyer = self.account_mut(buyer);
         buyer.cash.pay(money);
         buyer
             .shares
             .entry(locate)
             .or_default()
             .receive(u64::from(shares));
-        let seller = self.account(seller);
+        let seller = self.account_mut(seller);
         seller.cash.receive(money);
         seller
             .shares
@@ -489,7 +489,7 @@ impl Engine {
 
     fn rest(&mut self, incoming: Incoming) {
         let owner = incoming.owner;
-        self.stock(owner.locate)
+        self.stock_mut(owner.locate)
             .book
             .add(Order {
                 id: incoming.number,
@@ -499,7 +499,7 @@ impl Engine {
             })
             .expect("a new order number and at least one share");
         self.orders.insert(incoming.number, owner);
-        self.account(owner.account)
+        self.account_mut(owner.account)
             .live
             .insert(owner.request, incoming.number);
     }
@@ -507,7 +507,7 @@ impl Engine {
     fn remove(&mut self, number: u64, shares: u32) -> u32 {
         let order = self.orders[&number];
         let resting = self.resting(number);
-        self.stock(order.locate)
+        self.stock_mut(order.locate)
             .book
             .reduce(number, shares)
             .expect("no more is removed than is waiting");
@@ -515,7 +515,7 @@ impl Engine {
             .shares
             .checked_sub(shares)
             .expect("no more is removed than is waiting");
-        let state = self.account(order.account);
+        let state = self.account_mut(order.account);
         state.backing(resting.side, order.locate).release(needed(
             resting.side,
             shares,
@@ -528,7 +528,7 @@ impl Engine {
         left
     }
 
-    fn resting(&mut self, number: u64) -> Order {
+    fn resting(&self, number: u64) -> Order {
         let locate = self.orders[&number].locate;
         self.stock(locate)
             .book

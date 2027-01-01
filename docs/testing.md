@@ -37,15 +37,25 @@ A test is added together with the code it covers, never as an empty placeholder.
 
 | Kind | Question it answers | Where it lives | Now | Next |
 |---|---|---|---|---|
-| **Unit** | Does this small piece work? | Beside the code | Framing, order book | Every new crate |
-| **Integration** | Does a crate or program work from the outside? | `tests/` in each crate | Parser, order book, replay program, market data service | Every new crate |
-| **Property** | Does it hold for any input? | `tests/`, with `proptest` | Parser never panics, book matches a simple, slow version | Every new crate |
+| **Unit** | Does this small piece work? | Beside the code | Framing, order book, hash | Every new crate |
+| **Integration** | Does a crate or program work from the outside? | `tests/` in each crate | Parser, order book, matching engine, replay program, market data service | Every new crate |
+| **Property** | Does it hold for any input? | `tests/`, with `proptest` | Parser never panics, book and matching engine match simple, slow versions | Every new crate |
 | **Fuzz** | Can hostile input break it? | `fuzz/` | Every decoder: ITCH, OUCH, SoupBinTCP and the frame reader | Every new decoder |
-| **Regression** | Did an old bug return? | Beside the related tests | Price priority, cancelled orders, partial fills in the book | Every bug we fix, plus each remaining bug in [lessons-from-v1](lessons-from-v1.md) |
-| **Replay** | Same input, same result? | `tests/` in `bins/replay` | State hash, with one value pinned | A full day, run locally |
+| **Regression** | Did an old bug return? | Beside the related tests | Price priority, cancelled orders, partial fills, and the engine's [lessons](lessons-from-v1.md) | Every bug we fix, plus each remaining bug in [lessons-from-v1](lessons-from-v1.md) |
+| **Replay** | Same input, same result? | `tests/` in `bins/replay` and `crates/engine` | State hash and engine fingerprint, each with a value pinned | A full day, run locally |
 | **End-to-end** | Does an order travel through the whole system? | `tests/` at the root | A recorded file through the real service to a WebSocket client, in `bins/marketdata/tests/` | Orders, in stage 2 |
 | **Load** | How does it behave under heavy traffic? | `bins/bots`, `benches/` in each crate | [Order book and replay benchmarks](benchmarks.md) | Full load in stage 2 |
 | **Crash and chaos** | Is anything lost when machines fail? | `crates/sim`, `tests/` | None | Stage 3 |
+
+## The matching engine
+
+The engine is compared with a second one in `crates/engine/tests/suite/reference.rs`. It is written from the design, keeps one plain list of orders and works out what is set aside by adding them up. After every command the two must give the same events, balances and books. The same run also checks that cash and shares add up to the deposits, that every order is accounted for, that a second engine fed the encoded commands has the same fingerprint, and that the stage 1 replay rebuilds the same books from the feed.
+
+Another test counts how often each interesting case happens, and fails if one becomes rare. For a longer run, which takes about a minute:
+
+```bash
+PROPTEST_CASES=40000 cargo test --release -p openbell-engine --test suite the_engine_agrees
+```
 
 ## Coverage
 
