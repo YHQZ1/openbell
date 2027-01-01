@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command as Process, ExitStatus, Stdio};
 use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex};
-use std::thread;
+use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use openbell_engine::{Account, Command, Engine, Event, RULES_VERSION};
@@ -127,6 +127,7 @@ pub(crate) struct Exchange {
     pub(crate) process: Child,
     pub(crate) states: Arc<Mutex<States>>,
     lines: Receiver<String>,
+    reader: Option<JoinHandle<()>>,
     pub(crate) orders: SocketAddr,
     pub(crate) feed: SocketAddr,
     pub(crate) door: SocketAddr,
@@ -148,7 +149,7 @@ impl Exchange {
         let states = Arc::new(Mutex::new(BTreeMap::new()));
         let (send, lines) = channel();
         let seen = Arc::clone(&states);
-        thread::spawn(move || {
+        let reader = thread::spawn(move || {
             let mut out = out;
             let mut line = String::new();
             let mut day = 0;
@@ -174,6 +175,7 @@ impl Exchange {
             process,
             states,
             lines,
+            reader: Some(reader),
             orders: nowhere,
             feed: nowhere,
             door: nowhere,
@@ -206,6 +208,9 @@ impl Exchange {
     pub(crate) fn kill(&mut self) {
         let _gone = self.process.kill();
         let _status = self.process.wait();
+        if let Some(reader) = self.reader.take() {
+            let _read_to_the_end = reader.join();
+        }
     }
 
     pub(crate) fn exit_status(&mut self) -> ExitStatus {

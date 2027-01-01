@@ -26,10 +26,10 @@ fn a_restart_gives_the_same_state_replies_and_feed() {
     asha.send(&replace(2, 3, 7, 1_010_000));
     let asha_heard = asha.messages(4);
     let published = feed.messages(7);
+    exchange.kill();
     let before = exchange.states();
     let (&(_, last), state) = before.last_key_value().unwrap();
     let state = state.clone();
-    exchange.kill();
 
     let exchange = home.start();
     assert_eq!(exchange.replayed, last);
