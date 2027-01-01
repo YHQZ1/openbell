@@ -10,14 +10,14 @@ use openbell_protocol::itch::{Side, Symbol};
 use openbell_protocol::ouch::{ClOrdId, EnterOrder, Inbound, Outbound, TimeInForce};
 use openbell_protocol::soup::ClientPacket;
 
-use crate::config::{Account, ExchangeConfig, Login, password, symbol};
-use crate::connection::{Connection, Heard as Packet, send};
+use crate::config::{Account, ExchangeConfig, password, symbol};
 use crate::load::check::{Heard, check};
 use crate::load::exchange::Exchange;
 use crate::load::timing::{Answers, Percentiles, Timetable};
 use crate::load::{LoadError, Measurement, Settings};
 use crate::portfolio::Portfolio;
 use crate::rng::Rng;
+use openbell_client::{Connection, Heard as Packet, Login, send};
 
 const STOCKS: [&str; 4] = ["LOADA", "LOADB", "LOADC", "LOADD"];
 const DOLLARS: u64 = 1_000_000_000;

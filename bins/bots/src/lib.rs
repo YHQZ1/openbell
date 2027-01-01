@@ -1,7 +1,5 @@
 mod bot;
 mod config;
-mod connection;
-mod follow;
 mod health;
 pub mod load;
 mod maker;
@@ -13,10 +11,9 @@ mod view;
 
 pub use bot::{Bot, Strategy};
 pub use config::{
-    Account, ConfigError, ExchangeConfig, Login, Member, Plan, Role, Stock, Team, Trader, load,
-    password, symbol,
+    Account, ConfigError, ExchangeConfig, Member, Plan, Role, Stock, Team, Trader, load, password,
+    symbol,
 };
-pub use connection::{ConnectError, Connection, Heard, Packets, send};
 pub use health::{Health, Holdings, StockHealth};
 pub use maker::Maker;
 pub use portfolio::{Mismatch, Order, Portfolio, Working};
