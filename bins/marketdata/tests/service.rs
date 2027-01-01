@@ -36,24 +36,31 @@ fn recording(name: &str, messages: &[Vec<u8>]) -> PathBuf {
 }
 
 fn start(path: &Path, more: &[&str]) -> Service {
-    let mut process = Command::new(env!("CARGO_BIN_EXE_openbell-marketdata"))
+    let process = Command::new(env!("CARGO_BIN_EXE_openbell-marketdata"))
         .arg(path)
         .args(["--port", "0"])
         .args(more)
         .stdout(Stdio::piped())
         .spawn()
         .unwrap();
+    let mut service = Service {
+        process,
+        url: String::new(),
+    };
     let mut line = String::new();
-    BufReader::new(process.stdout.take().unwrap())
+    BufReader::new(service.process.stdout.take().unwrap())
         .read_line(&mut line)
         .unwrap();
-    let url = line
-        .trim()
+    line.trim()
         .strip_prefix("listening on ")
         .unwrap_or_else(|| panic!("no address in {line:?}"))
-        .to_owned();
-    assert!(url.starts_with("ws://127.0.0.1:"), "{url}");
-    Service { process, url }
+        .clone_into(&mut service.url);
+    assert!(
+        service.url.starts_with("ws://127.0.0.1:"),
+        "{}",
+        service.url
+    );
+    service
 }
 
 type Socket = WebSocket<TcpStream>;
@@ -232,6 +239,8 @@ fn sends_no_more_than_about_sixty_updates_a_second() {
     let began = Instant::now();
     let mut received = 0;
     while began.elapsed() < Duration::from_millis(500) {
+        send(&mut socket, json!({"v": 1, "type": "speed", "speed": 1}));
+        send(&mut socket, json!({"v": 1, "type": "speed", "speed": 1}));
         receive(&mut socket);
         received += 1;
     }

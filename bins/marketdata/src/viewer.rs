@@ -116,8 +116,7 @@ where
         }
     }
 
-    #[must_use]
-    pub fn seeking(&self) -> bool {
+    fn seeking(&self) -> bool {
         self.seeking && self.ended.is_none()
     }
 

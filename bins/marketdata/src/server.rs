@@ -153,32 +153,22 @@ fn replay<O, R>(
     R: Read,
 {
     let mut ticked = Instant::now();
-    let mut sent = ticked;
     while !outgoing.is_closed() {
-        let wait = if viewer.seeking() {
-            Duration::ZERO
-        } else {
-            TICK.saturating_sub(ticked.elapsed())
-        };
-        match commands.recv_timeout(wait) {
-            Ok(command) => {
-                viewer.handle(command);
-                if !viewer.seeking() && ticked.elapsed() < TICK {
-                    continue;
-                }
-            }
+        match commands.recv_timeout(TICK.saturating_sub(ticked.elapsed())) {
+            Ok(command) => viewer.handle(command),
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => return,
+        }
+        if ticked.elapsed() < TICK {
+            continue;
         }
         let now = Instant::now();
         viewer.tick(now - ticked);
         ticked = now;
-        if sent.elapsed() >= TICK
-            && let Ok(room) = outgoing.try_reserve()
+        if let Ok(room) = outgoing.try_reserve()
             && let Some(message) = viewer.next_message()
         {
             room.send(encode(&message));
-            sent = Instant::now();
         }
     }
 }
