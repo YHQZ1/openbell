@@ -136,6 +136,28 @@ const cost = () => all('.cost dd').map((found) => found.textContent);
 const said = () => find('.ticket .outcome').textContent;
 
 describe('getting around', () => {
+  it.each(['/', '/market', '/portfolio', '/bot', '/login-failed', '/nowhere'])(
+    'does not lay out %s twice by giving the page and its contents one class',
+    async (path) => {
+      const page = open(path);
+      await page.signIn();
+      const outer = [...find('.page').classList];
+      expect(outer.filter((name) => document.querySelector(`.page .${name}`))).toEqual([]);
+    },
+  );
+
+  it.each([
+    ['/login-failed?why=full', 'Openbell has no room for another person yet.'],
+    ['/login-failed?why=broken', 'Something went wrong in the service.'],
+    ['/login-failed', 'The login did not finish. Try again.'],
+    ['/login-failed?why=<b>x</b>', 'The service could not do that.'],
+  ])('%s says why nobody was logged in', async (path, why) => {
+    const page = open(path);
+    await page.signOut();
+    expect(text()).toContain(why);
+    expect(find('.message a.button').getAttribute('href')).toBe('/auth/login');
+  });
+
   it('moves between pages without reloading, marks where you are and names the tab', async () => {
     const page = open('/');
     await page.signOut();

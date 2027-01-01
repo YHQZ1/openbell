@@ -6,6 +6,7 @@ import type { MarketSource } from '../market/types';
 import { noticeText } from '../view/words';
 import { BotPage } from './BotPage';
 import { Landing } from './Landing';
+import { LoginFailed } from './LoginFailed';
 import { Nav } from './Nav';
 import { NotFound } from './NotFound';
 import { PortfolioPage } from './PortfolioPage';
@@ -39,11 +40,12 @@ export function App({ source, desk, quotes }: Props) {
         {trouble &&
           ' Live updates are not getting through. If you have 8 or more pages open, close some.'}
       </p>
-      <div ref={content} className={`page ${page}`} tabIndex={-1}>
+      <div ref={content} className={`page on-${page}`} tabIndex={-1}>
         {page === 'landing' && <Landing desk={desk} source={source} />}
         {page === 'market' && <Terminal desk={desk} source={source} />}
         {page === 'portfolio' && <PortfolioPage desk={desk} quotes={quotes} />}
         {page === 'bot' && <BotPage desk={desk} />}
+        {page === 'login-failed' && <LoginFailed />}
         {page === 'missing' && <NotFound />}
       </div>
     </div>

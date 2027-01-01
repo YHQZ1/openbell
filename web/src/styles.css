@@ -211,7 +211,7 @@ code {
   overflow: auto;
 }
 
-.page.market {
+.page.on-market {
   overflow: hidden;
 }
 
@@ -1086,7 +1086,7 @@ thead th {
     border-bottom: 1px solid var(--line);
   }
 
-  .page.market {
+  .page.on-market {
     overflow: auto;
   }
 

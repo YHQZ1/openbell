@@ -103,8 +103,6 @@ pub(crate) enum ApiError {
     BadRequest(&'static str),
     NotLoggedIn,
     OtherOrigin,
-    LoginFailed(&'static str),
-    Full,
     TooFast,
     TooManyPages,
     Unknown(&'static str),
@@ -126,12 +124,6 @@ impl ApiError {
                 StatusCode::FORBIDDEN,
                 "other_origin",
                 "This request did not come from Openbell's own pages.",
-            ),
-            Self::LoginFailed(why) => (StatusCode::BAD_REQUEST, "login_failed", why),
-            Self::Full => (
-                StatusCode::FORBIDDEN,
-                "full",
-                "Openbell has no room for another person yet.",
             ),
             Self::TooFast => (
                 StatusCode::TOO_MANY_REQUESTS,
@@ -192,6 +184,30 @@ impl IntoResponse for ApiError {
 }
 
 impl From<sqlx::Error> for ApiError {
+    fn from(error: sqlx::Error) -> Self {
+        say(&format!("database: {error}"));
+        Self::Broken
+    }
+}
+
+#[derive(Debug)]
+enum LoginFailure {
+    Unfinished,
+    Full,
+    Broken,
+}
+
+impl LoginFailure {
+    fn why(&self) -> &'static str {
+        match self {
+            Self::Unfinished => "login_failed",
+            Self::Full => "full",
+            Self::Broken => "broken",
+        }
+    }
+}
+
+impl From<sqlx::Error> for LoginFailure {
     fn from(error: sqlx::Error) -> Self {
         say(&format!("database: {error}"));
         Self::Broken
@@ -308,11 +324,24 @@ async fn callback(
     State(app): State<Arc<App>>,
     headers: HeaderMap,
     Query(callback): Query<Callback>,
-) -> Result<Response, ApiError> {
-    const AGAIN: &str = "This login has expired or did not start here. Try again.";
-    let state = callback.state.ok_or(ApiError::LoginFailed(AGAIN))?;
-    if cookie(&headers, STATE_COOKIE) != Some(state.as_str()) {
-        return Err(ApiError::LoginFailed(AGAIN));
+) -> Response {
+    match finish_login(&app, &headers, callback).await {
+        Ok(response) => response,
+        Err(failure) => {
+            let why = failure.why();
+            redirect(&format!("{}/login-failed?why={why}", app.origin))
+        }
+    }
+}
+
+async fn finish_login(
+    app: &App,
+    headers: &HeaderMap,
+    callback: Callback,
+) -> Result<Response, LoginFailure> {
+    let state = callback.state.ok_or(LoginFailure::Unfinished)?;
+    if cookie(headers, STATE_COOKIE) != Some(state.as_str()) {
+        return Err(LoginFailure::Unfinished);
     }
     let starting = app
         .starting
@@ -320,21 +349,21 @@ async fn callback(
         .unwrap_or_else(PoisonError::into_inner)
         .remove(&state)
         .filter(|one| one.since.elapsed() < STATE_LASTS)
-        .ok_or(ApiError::LoginFailed(AGAIN))?;
+        .ok_or(LoginFailure::Unfinished)?;
     if callback.error.is_some() {
-        return Err(ApiError::LoginFailed("GitHub did not log you in."));
+        return Err(LoginFailure::Unfinished);
     }
-    let code = callback.code.ok_or(ApiError::LoginFailed(AGAIN))?;
+    let code = callback.code.ok_or(LoginFailure::Unfinished)?;
     let user = app
         .github
         .user(&code, &starting.verifier)
         .await
         .map_err(|error| {
             say(&format!("login: {error}"));
-            ApiError::LoginFailed("GitHub did not log you in.")
+            LoginFailure::Unfinished
         })?;
     let Joining::Account(account) = db::join(&app.pool, user.id, &user.login).await? else {
-        return Err(ApiError::Full);
+        return Err(LoginFailure::Full);
     };
     let token = secret::token();
     db::log_in(&app.pool, secret::hash(&token), user.id, app.session).await?;
