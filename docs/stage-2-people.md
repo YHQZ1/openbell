@@ -1,6 +1,6 @@
 # Stage 2, second part: people
 
-**Status:** approved by the owner on 1 January 2027, with all four choices as recommended. Being built.
+**Status:** approved by the owner on 1 January 2027, with all four choices as recommended. Built. A real GitHub login has not been tried yet.
 
 Bots already trade on [our exchange](stage-2-exchange.md), and anyone running it can watch. This part lets a person log in, trade with play money, and connect a bot of their own.
 
