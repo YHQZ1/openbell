@@ -5,7 +5,7 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use common::{HEADER, append, read};
-use openbell_sequencer::{Entry, Error, Header, Log, MAX_BATCH, MAX_ENTRY, Stamp};
+use openbell_sequencer::{Entry, Error, Header, Log, MAX_BATCH, MAX_ENTRY, OsDisk, Stamp};
 use tempfile::TempDir;
 
 const ENTRY_HEADER: usize = 12;
@@ -290,4 +290,53 @@ fn an_intact_batch_that_breaks_the_rules_is_damage() {
         );
         assert_eq!(fs::read(&path).unwrap(), bytes);
     }
+}
+
+#[test]
+fn a_log_can_be_created_with_an_opening_longer_than_one_batch() {
+    let folder = folder();
+    let path = folder.path().join("day.log");
+    let opening: Vec<Vec<u8>> = (0..200_u8).map(|byte| vec![byte; MAX_ENTRY]).collect();
+    let entries: Vec<Entry<'_>> = opening
+        .iter()
+        .map(|bytes| Entry { time: 7, bytes })
+        .collect();
+    assert!(opening.len() * MAX_ENTRY > 2 * MAX_BATCH);
+
+    let mut log = Log::create_with_on(&OsDisk, &path, HEADER, &entries).unwrap();
+    let after = log.append(&[Entry { time: 1, bytes: b"x" }]).unwrap();
+    assert_eq!(
+        after,
+        [Stamp {
+            number: 201,
+            time: 7
+        }]
+    );
+    drop(log);
+
+    let found = read(&Log::open(&path, HEADER).unwrap());
+    assert_eq!(found.len(), 201);
+    for ((number, (found_number, time, bytes)), given) in (1..).zip(&found).zip(&opening) {
+        assert_eq!((*found_number, *time), (number, 7));
+        assert_eq!(bytes, given);
+    }
+}
+
+#[test]
+fn an_opening_that_cannot_be_written_creates_no_log() {
+    let folder = folder();
+    let path = folder.path().join("day.log");
+    let too_long = vec![0; MAX_ENTRY + 1];
+    let entries = [
+        Entry { time: 1, bytes: b"a" },
+        Entry {
+            time: 1,
+            bytes: &too_long,
+        },
+    ];
+    let error = Log::create_with_on(&OsDisk, &path, HEADER, &entries)
+        .err()
+        .unwrap();
+    assert!(matches!(error, Error::EntryTooLarge));
+    assert!(!path.exists());
 }

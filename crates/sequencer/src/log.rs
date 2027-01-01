@@ -131,6 +131,15 @@ impl<F: DiskFile> Log<F> {
         path: &Path,
         header: Header,
     ) -> Result<Self, Error> {
+        Self::create_with_on(disk, path, header, &[])
+    }
+
+    pub fn create_with_on<D: Disk<File = F>>(
+        disk: &D,
+        path: &Path,
+        header: Header,
+        opening: &[Entry<'_>],
+    ) -> Result<Self, Error> {
         refuse_existing(disk, path)?;
         let temporary = temporary_path(path);
         let mut file = disk.open_or_create(&temporary)?;
@@ -141,9 +150,16 @@ impl<F: DiskFile> Log<F> {
         file.truncate(0)?;
         file.write_at(&header.encode(), 0)?;
         file.sync()?;
+        let mut log = Self::new(file, header, Position::START, 0);
+        let mut rest = opening;
+        while !rest.is_empty() {
+            let (batch, later) = rest.split_at(batch_length(rest));
+            log.append(batch)?;
+            rest = later;
+        }
         disk.rename(&temporary, path)?;
         disk.sync_directory(path)?;
-        Ok(Self::new(file, header, Position::START, 0))
+        Ok(log)
     }
 
     pub fn open_on<D: Disk<File = F>>(
@@ -323,6 +339,18 @@ fn check_header<F: DiskFile>(file: &F, expected: Header) -> Result<(), Error> {
         return Err(Error::WrongHeader { found });
     }
     Ok(())
+}
+
+fn batch_length(entries: &[Entry<'_>]) -> usize {
+    let mut size = 0;
+    let fitting = entries
+        .iter()
+        .take_while(|entry| {
+            size += ENTRY_HEADER + entry.bytes.len();
+            size <= MAX_BATCH
+        })
+        .count();
+    fitting.max(1)
 }
 
 fn check_sizes(entries: &[Entry<'_>]) -> Result<u32, Error> {
