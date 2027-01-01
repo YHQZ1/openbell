@@ -67,9 +67,6 @@ impl Watcher {
         }
         let errors = self.errors.drain(..);
         messages.extend(errors.map(|(code, message)| Outgoing::Error { code, message }));
-        if board.state == FeedState::Broken {
-            self.selected = None;
-        }
         if matches!(board.state, FeedState::Connecting | FeedState::Broken) {
             return messages;
         }

@@ -182,6 +182,11 @@ fn each_trade_and_each_change_is_sent_once() {
     assert_eq!(trades, [(3, None), (7, Some(TakerSide::Buy))]);
     assert_eq!(shown.asks, [(2_000_100, 293)]);
     assert_eq!(watcher.messages(&mut board, ms(7)), []);
+
+    hear(&mut board, 8, execute(1, FOUR + 8 * MILLI, 2, 9));
+    let messages = watcher.messages(&mut board, ms(9));
+    let shares: Vec<_> = update(&messages).trades.iter().map(|t| t.shares).collect();
+    assert_eq!(shares, [9]);
 }
 
 #[test]
