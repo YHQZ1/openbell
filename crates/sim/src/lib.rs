@@ -1,15 +1,21 @@
+mod chaos;
 mod check;
 mod client;
 mod disk;
+mod ending;
 mod faults;
 mod journal;
 mod machine;
+mod network;
 mod random;
+mod server;
+mod tally;
+mod trading;
 mod world;
 
 use std::panic::{self, AssertUnwindSafe};
 
-pub use world::Tally;
+pub use tally::Tally;
 use world::World;
 
 #[derive(Debug)]

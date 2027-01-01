@@ -91,6 +91,15 @@ The fix: if both followers hold the leader's whole log and both are still unsure
 
 `crates/sim` runs three machines with the real `openbell-raft` and `openbell-engine`, an in-memory disk each, a network and three clients, in one thread. One **seed** decides every delay, loss and fault, so a seed repeats a run exactly, as long as the code is the same.
 
+| In `crates/sim/src` | |
+|---|---|
+| `world.rs` | The clock and the list of what happens next |
+| `server.rs` | A machine: carries out the actions of `raft`, writes and applies |
+| `network.rs`, `trading.rs` | Messages between machines, and the clients |
+| `chaos.rs`, `faults.rs` | The faults |
+| `ending.rs` | The faults stop, and trading must resume |
+| `check.rs` | The checks |
+
 Clients send limit orders to whichever machine they think leads. They resend the ones they have no answer for, in order, and try another machine after 400 ms of silence.
 
 ### Faults
