@@ -6,8 +6,11 @@ use openbell_engine::{ClientOrderId, TimeInForce};
 use openbell_protocol::itch::{Side, Symbol};
 use openbell_raft::{Append, Appended, Ballot, Batch as Numbers, Log, Mark};
 
+use openbell_sequencer::OsDisk;
+
 use super::*;
 use crate::clock::parse_time;
+use crate::market::header;
 
 const NOON: &str = "20270104T120000";
 const AT_MOST: Duration = Duration::from_secs(5);
@@ -689,4 +692,211 @@ fn a_batch_no_longer_in_memory_is_asked_of_the_disk_and_nothing_overtakes_it() {
         })
         .collect();
     assert_eq!(sent, [1, 0]);
+}
+
+const FIRST: &str = "20270104";
+const SECOND: &str = "20270105";
+
+fn write(log: &mut openbell_sequencer::Log, entries: &[Entry]) {
+    let bytes: Vec<Vec<u8>> = entries.iter().map(|entry| entry.encode()).collect();
+    let entries: Vec<openbell_sequencer::Entry<'_>> = bytes
+        .iter()
+        .map(|bytes| openbell_sequencer::Entry {
+            time: at(NOON),
+            bytes,
+        })
+        .collect();
+    log.append(1, &entries).unwrap();
+}
+
+fn first_day(folder: &std::path::Path, last_of_the_day: Entry) -> openbell_sequencer::Log {
+    let path = folder.join(format!("{FIRST}.log"));
+    let mut log = openbell_sequencer::Log::create(&path, header(day(FIRST))).unwrap();
+    write(&mut log, &[Entry::Empty]);
+    write(
+        &mut log,
+        &[Entry::Command(Command::CloseMarket), last_of_the_day],
+    );
+    log
+}
+
+fn save_ballot(folder: &std::path::Path, unsure: bool) {
+    openbell_sequencer::Ballot {
+        term: 1,
+        vote: None,
+        unsure,
+    }
+    .save_on(&OsDisk, &folder.join("ballot"))
+    .unwrap();
+}
+
+fn unsure_on_disk(folder: &std::path::Path) -> bool {
+    match openbell_sequencer::Ballot::load_on(&OsDisk, &folder.join("ballot")).unwrap() {
+        openbell_sequencer::Loaded::Good(ballot) => ballot.unsure,
+        other => panic!("{other:?}"),
+    }
+}
+
+fn opened(folder: &std::path::Path) -> (Files<OsDisk>, Start) {
+    Files::open(OsDisk, folder.to_owned()).unwrap()
+}
+
+#[test]
+fn an_empty_folder_gets_a_file_before_any_day_and_is_unsure() {
+    let folder = tempfile::tempdir().unwrap();
+
+    let (_files, start) = opened(folder.path());
+
+    assert!(start.ballot.unsure);
+    assert_eq!(start.day, day("19700101"));
+    assert_eq!((start.end, start.oldest), (0, 0));
+    assert!(folder.path().join("19700101.log").exists());
+}
+
+#[test]
+fn a_good_ballot_with_no_log_is_saved_as_unsure_first() {
+    let folder = tempfile::tempdir().unwrap();
+    save_ballot(folder.path(), false);
+
+    let (_files, start) = opened(folder.path());
+
+    assert!(start.ballot.unsure);
+    assert_eq!(start.ballot.term, 1);
+    assert!(unsure_on_disk(folder.path()));
+}
+
+#[test]
+fn a_log_that_had_to_be_cut_makes_the_machine_unsure_on_disk() {
+    let folder = tempfile::tempdir().unwrap();
+    save_ballot(folder.path(), false);
+    drop(first_day(folder.path(), Entry::Empty));
+    assert!(!opened(folder.path()).1.ballot.unsure);
+    let path = folder.path().join(format!("{FIRST}.log"));
+    let length = std::fs::metadata(&path).unwrap().len();
+    let file = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
+    file.set_len(length - 1).unwrap();
+
+    let (_files, start) = opened(folder.path());
+
+    assert!(start.ballot.unsure);
+    assert!(unsure_on_disk(folder.path()));
+    assert_eq!(start.end, 1);
+}
+
+#[test]
+fn a_missing_or_damaged_ballot_means_unsure() {
+    let folder = tempfile::tempdir().unwrap();
+    drop(first_day(folder.path(), Entry::Empty));
+
+    assert!(opened(folder.path()).1.ballot.unsure);
+    std::fs::write(folder.path().join("ballot"), b"nonsense").unwrap();
+    assert!(opened(folder.path()).1.ballot.unsure);
+}
+
+fn two_days(folder: &std::path::Path, last_of_the_first: Entry) {
+    let first = first_day(folder, last_of_the_first);
+    let path = folder.join(format!("{SECOND}.log"));
+    let header = header(day(SECOND));
+    let opening = [openbell_sequencer::Entry {
+        time: at(NOON),
+        bytes: &Entry::Command(Command::OpenMarket).encode(),
+    }];
+    let mut second = first
+        .next_file_on(&OsDisk, &path, header, 3, &opening)
+        .unwrap();
+    write(&mut second, &[Entry::Empty]);
+}
+
+fn numbers(files: &Files<OsDisk>, from: u64) -> Vec<u64> {
+    files
+        .load(from)
+        .unwrap()
+        .iter()
+        .flat_map(|batch| batch.first..=batch.last())
+        .collect()
+}
+
+#[test]
+fn a_file_behind_a_new_day_can_still_be_sent() {
+    let folder = tempfile::tempdir().unwrap();
+    two_days(folder.path(), Entry::NewDay(day(SECOND)));
+
+    let (files, start) = opened(folder.path());
+
+    assert_eq!((start.oldest, start.opening_through, start.end), (0, 3, 4));
+    assert_eq!(numbers(&files, 1), [1, 2, 3]);
+    assert_eq!(numbers(&files, 3), [2, 3]);
+    assert_eq!(numbers(&files, 4), [4]);
+}
+
+#[test]
+fn a_file_of_a_day_that_one_machine_ended_by_itself_is_not_sent() {
+    let folder = tempfile::tempdir().unwrap();
+    two_days(folder.path(), Entry::Command(Command::CloseMarket));
+
+    let (files, start) = opened(folder.path());
+
+    assert_eq!(start.oldest, 3);
+    assert!(numbers(&files, 1).is_empty());
+    assert_eq!(numbers(&files, 4), [4]);
+}
+
+#[test]
+fn a_version_one_file_of_an_earlier_day_is_left_exactly_as_it_was() {
+    let folder = tempfile::tempdir().unwrap();
+    two_days(folder.path(), Entry::NewDay(day(SECOND)));
+    let path = folder.path().join(format!("{FIRST}.log"));
+    let mut old = [
+        &b"OBELLLOG\0\x01"[..],
+        &header(day(FIRST)).trading_day.to_be_bytes(),
+        &header(day(FIRST)).rules_version.to_be_bytes(),
+    ]
+    .concat();
+    old.extend_from_slice(&crc32fast::hash(&old).to_be_bytes());
+
+    for contents in [old, b"not a log at all".to_vec()] {
+        std::fs::write(&path, &contents).unwrap();
+
+        let (_files, start) = opened(folder.path());
+
+        assert_eq!(start.oldest, 3);
+        assert_eq!(std::fs::read(&path).unwrap(), contents);
+    }
+}
+
+#[test]
+fn what_was_saved_beyond_a_day_is_not_sent_from_its_file() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut first = first_day(folder.path(), Entry::NewDay(day(SECOND)));
+    write(&mut first, &[Entry::Empty]);
+    let path = folder.path().join(format!("{SECOND}.log"));
+    drop(
+        first
+            .next_file_on(&OsDisk, &path, header(day(SECOND)), 3, &[])
+            .unwrap(),
+    );
+    drop(first);
+
+    let (files, start) = opened(folder.path());
+
+    assert_eq!((start.opening_through, start.end), (3, 4));
+    assert_eq!(numbers(&files, 2), [2, 3]);
+    assert_eq!(numbers(&files, 4), [4]);
+}
+
+#[test]
+fn another_deposit_gives_another_setup_to_compare() {
+    let ours = config().setup;
+    let mut theirs = ours.clone();
+    let deposit = theirs
+        .iter_mut()
+        .find_map(|command| match command {
+            Command::DepositCash { amount, .. } => Some(amount),
+            _ => None,
+        })
+        .unwrap();
+    *deposit += 1;
+
+    assert_ne!(fingerprint_of(&ours), fingerprint_of(&theirs));
+    assert_eq!(fingerprint_of(&ours), fingerprint_of(&config().setup));
 }

@@ -9,15 +9,17 @@ use std::sync::atomic::{AtomicU16, Ordering};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use openbell_engine::{Account, Command, RULES_VERSION};
 use openbell_exchange::{Cluster, Config, Error, Options, Server, clock_from};
 use openbell_protocol::itch::Side;
 use openbell_protocol::ouch::{Inbound, Outbound, TimeInForce};
 use openbell_protocol::soup::{ClientPacket, ServerPacket};
 use openbell_raft::Id;
+use openbell_sequencer::{Entry, Header, Log};
 
 use crate::common::{
-    BINARY, Client, Exchange, Home, PATIENCE, USERS, config_text, connect, decode_replies, encode,
-    enter, is_closed, read_packet,
+    BINARY, Client, DOLLARS, Exchange, FEED, Home, PATIENCE, SHARES, USERS, config_text, connect,
+    decode_replies, encode, enter, is_closed, read_packet, symbol,
 };
 
 use crate::crash::{Random, setting};
@@ -306,12 +308,17 @@ fn killing_the_leader_loses_and_repeats_nothing_and_it_comes_back_as_a_follower(
     let mut machines = Machines::started();
     let (first, client) = machines.leader();
     let mut orders = Orders::default();
+    let feed = try_login(machines.machine(first).feed, FEED, 1).unwrap();
     orders.trade(&client, 30);
+    let heard_from_the_feed = feed.messages(30);
     orders.send_without_waiting(&client, 30);
 
     machines.kill(first);
     let others = machines.followers(first);
     orders.finish(&machines, &others);
+    let (next, _) = machines.leader_among(&others);
+    let feed = try_login(machines.machine(next).feed, FEED, 1).unwrap();
+    assert_eq!(feed.messages(30), heard_from_the_feed);
     machines.start(first);
 
     machines.agree(&[0, 1, 2]);
@@ -817,4 +824,73 @@ fn three_machines_in_one_process_and_a_failing_disk_stops_only_its_own() {
     let mut servers = servers;
     let stopped = servers.swap_remove(first).wait();
     assert!(matches!(stopped, Error::Log(_)), "{stopped}");
+}
+
+fn yesterday_with_its_new_day_saved(home: &Home) {
+    let mut setup = vec![
+        Command::AddStock {
+            symbol: symbol("AAPL"),
+        },
+        Command::AddStock {
+            symbol: symbol("MSFT"),
+        },
+    ];
+    for account in (1..=3).map(Account) {
+        setup.push(Command::OpenAccount { account });
+        setup.push(Command::DepositCash {
+            account,
+            amount: DOLLARS * 10_000,
+        });
+        for name in ["AAPL", "MSFT"] {
+            setup.push(Command::DepositShares {
+                account,
+                symbol: symbol(name),
+                shares: SHARES,
+            });
+        }
+    }
+    setup.push(Command::OpenMarket);
+    let encoded = |command: &Command| {
+        let mut bytes = Vec::new();
+        command.encode(&mut bytes);
+        bytes
+    };
+    let setup: Vec<Vec<u8>> = setup.iter().map(encoded).collect();
+    let mut new_day = vec![1];
+    new_day.extend_from_slice(&20_270_105_u32.to_be_bytes());
+    let header = Header {
+        trading_day: home.day.number(),
+        rules_version: RULES_VERSION,
+    };
+    let mut log = Log::create(&home.log(), header).unwrap();
+    for batch in [setup, vec![encoded(&Command::CloseMarket), new_day]] {
+        let entries: Vec<Entry<'_>> = batch
+            .iter()
+            .map(|bytes| Entry {
+                time: home.at("120000"),
+                bytes,
+            })
+            .collect();
+        log.append(1, &entries).unwrap();
+    }
+}
+
+#[test]
+fn a_restart_between_the_new_day_being_committed_and_its_file_ends_in_the_new_day() {
+    let mut machines = Machines::new();
+    for home in &machines.homes {
+        yesterday_with_its_new_day_saved(home);
+    }
+    machines.now = "20270105T000100".to_owned();
+
+    for index in 0..3 {
+        machines.start(index);
+    }
+
+    let mut orders = trade_into_the_new_day(&machines);
+    orders.finish(&machines, &[0, 1, 2]);
+    machines.agree(&[0, 1, 2]);
+    for home in &machines.homes {
+        wait_for_file(&home.logs().join("20270105.log"));
+    }
 }

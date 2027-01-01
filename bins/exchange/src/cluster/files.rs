@@ -160,12 +160,18 @@ impl<D: Disk> Files<D> {
         while let Some(day) = older.pop() {
             let after = self.days[0].1.previous();
             let path = logs::path(&self.folder, day);
-            if after.number == 0 || needs_upgrade_on(&self.disk, &path)? {
+            if after.number == 0 {
                 break;
             }
-            let log = match Log::open_on(&self.disk, &path, header(day), |_| Ok(())) {
-                Ok(log) => log,
-                Err(
+            let opened = needs_upgrade_on(&self.disk, &path).and_then(|version_one| {
+                (!version_one)
+                    .then(|| Log::open_on(&self.disk, &path, header(day), |_| Ok(())))
+                    .transpose()
+            });
+            let log = match opened {
+                Ok(Some(log)) => log,
+                Ok(None)
+                | Err(
                     openbell_sequencer::Error::Damaged { .. }
                     | openbell_sequencer::Error::WrongHeader { .. }
                     | openbell_sequencer::Error::NotALog,
@@ -306,7 +312,7 @@ impl<D: Disk> Files<D> {
         })
     }
 
-    fn load(&self, from: u64) -> Result<Vec<Arc<Batch>>, Error> {
+    pub(crate) fn load(&self, from: u64) -> Result<Vec<Arc<Batch>>, Error> {
         let mut loaded = Vec::new();
         let holding = self
             .days
