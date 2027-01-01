@@ -20,11 +20,14 @@ describe('book view', () => {
   });
 
   it('has no spread when a side is empty', () => {
+    const level = [{ price: 5, shares: 1 }];
     expect(bookView({ bids: [], asks: [] }, 5).spread).toBeUndefined();
+    expect(bookView({ bids: level, asks: [] }, 5).spread).toBeUndefined();
+    expect(bookView({ bids: [], asks: level }, 5).spread).toBeUndefined();
   });
 
   it('places a time within the day', () => {
-    const session = { date: '2027-01-04', open: 100, close: 200 };
-    expect([50, 150, 250].map((time) => dayFraction(time, session))).toEqual([0, 0.5, 1]);
+    const day = { start: 100, end: 200 };
+    expect([50, 150, 250].map((time) => dayFraction(time, day))).toEqual([0, 0.5, 1]);
   });
 });

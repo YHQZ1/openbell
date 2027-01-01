@@ -6,7 +6,9 @@ import {
   START_TIME,
   type SimulatedSource,
 } from './simulatedSource';
-import { SAMPLE_MS, TICK, type Level, type MarketState } from './types';
+import { levelsOf } from './ladder';
+import { TICK } from './simulatedBook';
+import { DEPTH, SAMPLE_MS, type Level, type MarketState } from './types';
 
 const idle = () => () => undefined;
 
@@ -36,7 +38,14 @@ function problems(levels: readonly Level[], direction: 1 | -1): string[] {
 
 describe('simulated source', () => {
   it('starts mid-morning with history behind it', () => {
-    const state = createSimulatedSource(1, idle).read();
+    const source = createSimulatedSource(1, idle);
+    const state = source.read();
+    expect(source.day).toEqual({ start: SESSION.open, end: SESSION.close });
+    expect([source.kind, state.connection, state.date]).toEqual([
+      'simulated',
+      'live',
+      SESSION.date,
+    ]);
     expect(state.time).toBe(START_TIME);
     expect(state.history.end).toBe((START_TIME - SESSION.open) / SAMPLE_MS);
     expect(state.trades.length).toBeGreaterThan(0);
@@ -65,7 +74,7 @@ describe('simulated source', () => {
     const source = createSimulatedSource(11, idle);
     source.setSpeed(100);
     const found: string[] = [];
-    for (const instrument of source.instruments) {
+    for (const instrument of source.read().instruments) {
       source.select(instrument.symbol);
       for (let frame = 0; frame < 100; frame += 1) {
         run(source, 1);
@@ -76,10 +85,16 @@ describe('simulated source', () => {
       const { history } = source.read();
       for (let index = history.first; index < history.end; index += 1) {
         const sample = history.at(index);
-        if (!sample || sample.bid >= sample.ask) found.push('crossed sample');
-        else if ([...sample.bidShares, ...sample.askShares].some((shares) => shares < 0)) {
-          found.push('negative sample');
+        if (!sample) {
+          found.push('missing sample');
+          continue;
         }
+        const bids = levelsOf(sample.bids);
+        const asks = levelsOf(sample.asks);
+        if (Math.min(bids.length, asks.length) < 20) found.push('shallow sample');
+        if (Math.max(bids.length, asks.length) > DEPTH) found.push('deep sample');
+        found.push(...problems(bids, -1), ...problems(asks, 1));
+        if ((bids[0]?.price ?? 0) >= (asks[0]?.price ?? 0)) found.push('crossed sample');
       }
     }
     expect(found).toEqual([]);
@@ -92,7 +107,7 @@ describe('simulated source', () => {
     for (let period = 0; period < 400; period += 1) {
       run(source, SAMPLE_MS / MAX_FRAME_MS);
       const { history, trades, time } = source.read();
-      const recent = trades.filter((trade) => trade.time > time - SAMPLE_MS);
+      const recent = trades.filter((trade) => trade.time > (time ?? 0) - SAMPLE_MS);
       const total = (taker: 'buy' | 'sell') =>
         recent.filter((t) => t.taker === taker).reduce((sum, t) => sum + t.shares, 0);
       const sample = history.at(history.end - 1);
@@ -125,8 +140,10 @@ describe('simulated source', () => {
     source.setSpeed(100);
     run(source, (SESSION.close - START_TIME) / (MAX_FRAME_MS * 100) + 10);
     expect(source.read().time).toBe(SESSION.close);
+    expect(source.read().status).toBe('finished');
     source.restart();
     expect(source.read().time).toBe(START_TIME);
+    expect(source.read().status).toBe('playing');
   });
 
   it('tells listeners once per frame that changed something', () => {

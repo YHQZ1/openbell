@@ -1,27 +1,43 @@
 import { describe, expect, it } from 'vitest';
 import { Ring } from '../market/ring';
-import { DEPTH, type Sample } from '../market/types';
+import { ladder } from '../market/ladder';
+import type { Sample } from '../market/types';
 import {
   columns,
+  depthRows,
   FULL_SHARES,
+  MOST_ROWS,
   heatStep,
   priceLabels,
   priceRange,
   priceToY,
   rowCount,
   sharesAt,
+  tickAt,
   timeLabels,
   tradeRadius,
   yToPrice,
 } from './chart';
 
 function sample(time: number, bid = 10_000, ask = 10_200): Sample {
-  const bidShares = new Int32Array(DEPTH);
-  const askShares = new Int32Array(DEPTH);
-  bidShares[0] = 700;
-  bidShares[2] = 300;
-  askShares[1] = 500;
-  return { time, bid, ask, last: bid, bought: 100, sold: 10, bidShares, askShares };
+  return {
+    time,
+    bids: ladder([
+      { price: bid, shares: 700 },
+      { price: bid - 200, shares: 300 },
+    ]),
+    asks: ladder([{ price: ask + 100, shares: 500 }]),
+    last: bid,
+    bought: 100,
+    sold: 10,
+    hidden: 1,
+  };
+}
+
+function quote(last: number | undefined, bid?: number, ask?: number): Sample {
+  const side = (price: number | undefined) =>
+    ladder(price === undefined ? [] : [{ price, shares: 100 }]);
+  return { time: 0, bids: side(bid), asks: side(ask), last, bought: 0, sold: 0, hidden: 0 };
 }
 
 function history(count: number, capacity = 1000): Ring<Sample> {
@@ -39,6 +55,8 @@ describe('columns', () => {
     const merged = columns(history(10), 10, 5);
     expect(merged.map((c) => c.time)).toEqual([1500, 3500, 4500]);
     expect(merged.map((c) => c.bought)).toEqual([400, 400, 200]);
+    expect(merged.map((c) => c.sold)).toEqual([40, 40, 20]);
+    expect(merged.map((c) => c.hidden)).toEqual([4, 4, 2]);
   });
 
   it('keeps finished columns unchanged when new samples arrive', () => {
@@ -53,11 +71,48 @@ describe('columns', () => {
 });
 
 describe('price scale', () => {
-  const range = { low: 10_000, high: 11_000 };
+  const range = { low: 10_000, high: 11_000, step: 100 };
 
   it('covers every quote with a margin, on round prices', () => {
-    expect(priceRange([sample(0, 23_400, 23_600)])).toEqual({ low: 22_000, high: 25_000 });
-    expect(priceRange([])).toEqual({ low: 0, high: 1000 });
+    expect(priceRange([sample(0, 23_400, 23_500)])).toEqual({
+      low: 22_000,
+      high: 25_000,
+      step: 100,
+    });
+    expect(priceRange([])).toEqual({ low: 0, high: 1000, step: 100 });
+  });
+
+  it('uses hundredths of a cent below a dollar and never goes below zero', () => {
+    expect([tickAt(9_999), tickAt(10_000)]).toEqual([1, 100]);
+    expect(priceRange([quote(12, 11, 13)])).toEqual({ low: 0, high: 30, step: 1 });
+  });
+
+  it('keeps the rows few when the prices are far apart', () => {
+    for (const [bid, ask] of [
+      [100, 1_999_990_000],
+      [1, 4_000_000_000],
+      [500_000, 900_000],
+    ] as const) {
+      const wide = priceRange([quote(undefined, bid, ask)]);
+      expect(rowCount(wide)).toBeLessThanOrEqual(MOST_ROWS);
+      expect(Number.isInteger(wide.step)).toBe(true);
+      expect(wide.low).toBeLessThanOrEqual(bid);
+      expect(wide.high).toBeGreaterThanOrEqual(ask);
+    }
+  });
+
+  it('leaves quotes far from the last trade off the chart', () => {
+    const stub = priceRange([quote(2_000_000, 1_999_900, 1_999_990_000)]);
+    expect(stub.high).toBeLessThan(2_100_000);
+    expect(stub.step).toBe(100);
+    expect(priceRange([quote(2_000_000, 100, 2_000_100)]).low).toBeGreaterThan(1_900_000);
+    expect(priceRange([quote(2_000_000, 1_950_000, 2_050_000)]).low).toBeLessThanOrEqual(1_950_000);
+  });
+
+  it('covers every price that traded, however far it moved', () => {
+    const moved = priceRange([quote(1_000_000), quote(3_000_000)]);
+    expect(moved.low).toBeLessThanOrEqual(1_000_000);
+    expect(moved.high).toBeGreaterThanOrEqual(3_000_000);
   });
 
   it('maps prices to rows and back', () => {
@@ -70,17 +125,33 @@ describe('price scale', () => {
 
   it('labels round prices that fit the height', () => {
     expect(priceLabels(range, 100)).toEqual([10_000, 10_500, 11_000]);
+    expect(priceLabels({ low: 0, high: 2_000_000_000, step: 20_000_000 }, 200)).toEqual([
+      0, 500_000_000, 1_000_000_000, 1_500_000_000, 2_000_000_000,
+    ]);
+    expect(priceLabels({ low: 0, high: 30, step: 1 }, 200).every(Number.isInteger)).toBe(true);
   });
 });
 
 describe('depth', () => {
   it('reads the shares waiting at a price in one column', () => {
     const at = sample(0);
-    expect(sharesAt(at, 10_000)).toEqual({ side: 'buy', shares: 700 });
-    expect(sharesAt(at, 9800)).toEqual({ side: 'buy', shares: 300 });
-    expect(sharesAt(at, 10_300)).toEqual({ side: 'sell', shares: 500 });
-    expect(sharesAt(at, 10_100)).toEqual({ side: 'sell', shares: 0 });
-    expect(sharesAt(at, 100)).toEqual({ side: 'buy', shares: 0 });
+    const range = { low: 9_000, high: 11_000, step: 100 };
+    expect(sharesAt(at, range, 10_000)).toEqual({ buy: 700, sell: 0 });
+    expect(sharesAt(at, range, 9800)).toEqual({ buy: 300, sell: 0 });
+    expect(sharesAt(at, range, 10_300)).toEqual({ buy: 0, sell: 500 });
+    expect(sharesAt(at, range, 10_100)).toEqual({ buy: 0, sell: 0 });
+  });
+
+  it('adds up every level that falls in one row, and drops those off the chart', () => {
+    const at = sample(0);
+    const coarse = { low: 10_000, high: 12_000, step: 1_000 };
+    expect([...depthRows(at, coarse, 'buy')]).toEqual([[2, 700]]);
+    expect([...depthRows(at, { low: 9_000, high: 11_000, step: 1_000 }, 'buy')]).toEqual([
+      [1, 700],
+      [2, 300],
+    ]);
+    expect([...depthRows(at, { low: 0, high: 5_000, step: 1_000 }, 'sell')]).toEqual([]);
+    expect([...depthRows(at, { low: 9_000, high: 11_000, step: 500 }, 'sell')]).toEqual([[2, 500]]);
   });
 
   it('gets brighter with more shares and stops at the top', () => {

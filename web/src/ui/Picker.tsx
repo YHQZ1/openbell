@@ -1,26 +1,35 @@
 import { useEffect, useRef, useState } from 'react';
-import type { Instrument } from '../market/types';
+import type { MarketSource } from '../market/types';
 import { matching, moveHighlight } from '../view/picker';
+import { useMarket } from './useMarket';
+
+const MOST_SHOWN = 50;
 
 interface Props {
-  readonly instruments: readonly Instrument[];
-  readonly onChoose: (symbol: string) => void;
+  readonly source: MarketSource;
   readonly onClose: () => void;
 }
 
-export function Picker({ instruments, onChoose, onClose }: Props) {
+export function Picker({ source, onClose }: Props) {
+  const instruments = useMarket(source, (state) => state.instruments);
   const dialog = useRef<HTMLDialogElement>(null);
+  const list = useRef<HTMLUListElement>(null);
   const [query, setQuery] = useState('');
   const [highlight, setHighlight] = useState(0);
-  const found = matching(instruments, query);
-  const highlighted = found[highlight];
+  const { shown, total } = matching(instruments, query, MOST_SHOWN);
+  const highlighted = shown[highlight];
+  const recorded = source.kind === 'recorded';
 
   useEffect(() => {
     if (!dialog.current?.open) dialog.current?.showModal();
   }, []);
 
+  useEffect(() => {
+    list.current?.children[highlight]?.scrollIntoView({ block: 'nearest' });
+  }, [highlight]);
+
   function choose(symbol: string) {
-    onChoose(symbol);
+    source.select(symbol);
     dialog.current?.close();
   }
 
@@ -34,7 +43,7 @@ export function Picker({ instruments, onChoose, onClose }: Props) {
         aria-activedescendant={highlighted ? `stock-${highlighted.symbol}` : undefined}
         autoComplete="off"
         spellCheck={false}
-        placeholder="Symbol or name"
+        placeholder={recorded ? 'Symbol' : 'Symbol or name'}
         value={query}
         onChange={(event) => {
           setQuery(event.target.value);
@@ -46,12 +55,12 @@ export function Picker({ instruments, onChoose, onClose }: Props) {
             if (highlighted) choose(highlighted.symbol);
           } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
             event.preventDefault();
-            setHighlight(moveHighlight(highlight, event.key, found.length));
+            setHighlight(moveHighlight(highlight, event.key, shown.length));
           }
         }}
       />
-      <ul id="stocks" role="listbox" aria-label="Stocks">
-        {found.map((instrument, index) => (
+      <ul ref={list} id="stocks" role="listbox" aria-label="Stocks">
+        {shown.map((instrument, index) => (
           <li
             key={instrument.symbol}
             id={`stock-${instrument.symbol}`}
@@ -69,8 +78,16 @@ export function Picker({ instruments, onChoose, onClose }: Props) {
           </li>
         ))}
       </ul>
-      {found.length === 0 && <p className="muted">No stock matches.</p>}
-      <p className="muted hint">Invented companies. ↑ ↓ to move, Enter to open, Esc to close.</p>
+      {total === 0 && <p className="muted">No stock matches.</p>}
+      {total > shown.length && (
+        <p className="muted">
+          {(total - shown.length).toLocaleString('en-US')} more. Type to narrow the list.
+        </p>
+      )}
+      <p className="muted hint">
+        {recorded ? 'The recording has no company names.' : 'Invented companies.'} ↑ ↓ to move,
+        Enter to open, Esc to close.
+      </p>
     </dialog>
   );
 }

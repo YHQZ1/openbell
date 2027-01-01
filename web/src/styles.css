@@ -37,8 +37,13 @@ button {
   cursor: pointer;
 }
 
-button:hover {
+button:hover:enabled {
   border-color: var(--muted);
+}
+
+button:disabled {
+  cursor: default;
+  opacity: 0.45;
 }
 
 :focus-visible {
@@ -132,6 +137,33 @@ kbd {
 
 .clock {
   font-size: 14px;
+}
+
+.connection::before {
+  content: '●';
+  margin-right: 5px;
+}
+
+.connection.live::before {
+  color: var(--buy);
+}
+
+.connection.connecting::before {
+  color: var(--muted);
+}
+
+.connection.disconnected {
+  color: var(--sell);
+}
+
+.notice {
+  overflow: hidden;
+  color: var(--accent);
+  text-overflow: ellipsis;
+}
+
+.notice:empty {
+  display: none;
 }
 
 main {
@@ -376,6 +408,8 @@ main {
 }
 
 .picker ul {
+  max-height: 55vh;
+  overflow: auto;
   margin: 8px 0;
   list-style: none;
 }
@@ -437,8 +471,17 @@ main {
     gap: 4px;
   }
 
-  .day {
+  .day,
+  .notice {
     flex-basis: 100%;
+  }
+
+  .market-time > .date {
+    display: inline;
+  }
+
+  .notice {
+    white-space: normal;
   }
 
   .spread {

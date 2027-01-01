@@ -6,11 +6,28 @@ const instruments = [
   { symbol: 'LUMA', name: 'Luma Works', previousClose: 1 },
 ];
 
+const symbols = (query: string, limit = 10) =>
+  matching(instruments, query, limit).shown.map((i) => i.symbol);
+
 describe('picker', () => {
   it('puts symbol matches before name matches', () => {
-    expect(matching(instruments, ' lu ').map((i) => i.symbol)).toEqual(['LUMA', 'KETL']);
-    expect(matching(instruments, '')).toEqual(instruments);
-    expect(matching(instruments, 'zz')).toEqual([]);
+    expect(symbols(' lu ')).toEqual(['LUMA', 'KETL']);
+    expect(symbols('')).toEqual(['KETL', 'LUMA']);
+    expect(matching(instruments, 'zz', 10)).toEqual({ shown: [], total: 0 });
+  });
+
+  it('shows only so many of thousands, and says how many there are', () => {
+    const many = Array.from({ length: 9000 }, (_, index) => ({ symbol: `S${String(index)}` }));
+    const found = matching(many, 's', 50);
+    expect(found.shown).toHaveLength(50);
+    expect(found.total).toBe(9000);
+    expect(symbols('lu', 1)).toEqual(['LUMA']);
+    expect(symbols('', 1)).toEqual(['KETL']);
+  });
+
+  it('finds a stock that has no name by its symbol only', () => {
+    expect(matching([{ symbol: 'AAPL' }], 'aa', 10).total).toBe(1);
+    expect(matching([{ symbol: 'AAPL' }], 'apple', 10).total).toBe(0);
   });
 
   it('moves the highlight and wraps round', () => {

@@ -163,6 +163,16 @@ It counts messages that fail to parse or do not fit a book and carries on, then 
 
 **`use<>`** in `impl Read + use<>` says that the returned reader borrows nothing from the arguments, so it can outlive them.
 
+## The terminal's two sources
+
+The screen only knows the `MarketSource` interface in [types.ts](../web/src/market/types.ts). `simulatedSource.ts` invents a market and `replaySource.ts` reads the service. `VITE_MARKET_SOURCE=replay` picks the second, and `VITE_MARKET_URL` changes its address.
+
+| File | What it does |
+|---|---|
+| `wire.ts` | Checks every incoming message field by field. One that does not fit drops the connection |
+| `replaySource.ts` | Keeps the screen's state, reconnects with a delay that doubles up to 10 s, and asks again for the same stock, speed and pause |
+| `browserSocket.ts` | The only file that touches `WebSocket` and `setTimeout`, so tests use fakes |
+
 ## The tests
 
 | File | What it checks |

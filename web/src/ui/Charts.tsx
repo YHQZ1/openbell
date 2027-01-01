@@ -1,7 +1,8 @@
 import { useEffect, useRef, type PointerEvent } from 'react';
-import type { MarketSource } from '../market/types';
+import type { History, MarketSource } from '../market/types';
 import { columns, priceRange, sharesAt, yToPrice } from '../view/chart';
-import { formatClock, formatPrice, formatShares } from '../view/format';
+import { formatClock, formatPrice } from '../view/format';
+import { rowText, waitingText } from '../view/readout';
 import { setText } from './dom';
 import {
   AXIS_WIDTH,
@@ -52,6 +53,7 @@ export function Charts({ source }: { readonly source: MarketSource }) {
     const buffer = document.createElement('canvas');
     const calm = window.matchMedia('(prefers-reduced-motion: reduce)');
     let drawn = '';
+    let drawnFrom: History | undefined;
     let drawnAt = 0;
 
     const draw = () => {
@@ -96,15 +98,13 @@ export function Charts({ source }: { readonly source: MarketSource }) {
       const sample = column === undefined ? undefined : samples[column];
       let text = '';
       if (sample && at) {
-        text = `${formatClock(sample.time)} · last ${formatPrice(sample.last)}`;
+        const last = sample.last === undefined ? 'no trade yet' : formatPrice(sample.last);
+        text = `${formatClock(sample.time)} · last ${last}`;
         const plotHeight = heatSurface.height - TIME_HEIGHT;
         if (at.plot === 'heat' && at.y < plotHeight) {
           const level = yToPrice(at.y, range, plotHeight);
-          const { side, shares } = sharesAt(sample, level);
-          const waiting = shares
-            ? `${formatShares(shares)} shares waiting to ${side}`
-            : 'nothing waiting';
-          text = `${formatClock(sample.time)} · ${formatPrice(level)} · ${waiting}`;
+          const row = rowText(level, range);
+          text = `${formatClock(sample.time)} · ${row} · ${waitingText(sharesAt(sample, range, level))}`;
         }
       }
       setText(readout.current, text);
@@ -112,12 +112,12 @@ export function Charts({ source }: { readonly source: MarketSource }) {
 
     const follow = () => {
       const state = source.read();
-      const key = `${state.symbol} ${state.speed} ${state.history.end}`;
-      if (key === drawn) return;
-      const previous = drawn.split(' ');
-      const sameView = previous[0] === state.symbol && previous[1] === String(state.speed);
+      const key = `${state.speed} ${state.history.end}`;
+      if (key === drawn && state.history === drawnFrom) return;
+      const sameView = state.history === drawnFrom && drawn.startsWith(`${state.speed} `);
       const now = performance.now();
       if (calm.matches && sameView && now - drawnAt < CALM_REDRAW_MS) return;
+      drawnFrom = state.history;
       drawn = key;
       drawnAt = now;
       draw();

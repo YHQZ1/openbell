@@ -1,12 +1,26 @@
 import type { Instrument } from '../market/types';
 
-export function matching(instruments: readonly Instrument[], query: string): Instrument[] {
+export interface Matches {
+  readonly shown: readonly Instrument[];
+  readonly total: number;
+}
+
+export function matching(
+  instruments: readonly Instrument[],
+  query: string,
+  limit: number,
+): Matches {
   const wanted = query.trim().toLowerCase();
-  const starts = instruments.filter((i) => i.symbol.toLowerCase().startsWith(wanted));
-  const named = instruments.filter(
-    (i) => !starts.includes(i) && i.name.toLowerCase().includes(wanted),
-  );
-  return [...starts, ...named];
+  const starts: Instrument[] = [];
+  const named: Instrument[] = [];
+  for (const instrument of instruments) {
+    if (instrument.symbol.toLowerCase().startsWith(wanted)) starts.push(instrument);
+    else if (instrument.name?.toLowerCase().includes(wanted)) named.push(instrument);
+  }
+  return {
+    shown: [...starts.slice(0, limit), ...named.slice(0, Math.max(0, limit - starts.length))],
+    total: starts.length + named.length,
+  };
 }
 
 export function moveHighlight(current: number, key: string, count: number): number {

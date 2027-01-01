@@ -2,23 +2,29 @@ import { useCallback, useRef } from 'react';
 import { SPEEDS, type MarketSource, type MarketState } from '../market/types';
 import { dayFraction } from '../view/book';
 import { formatClock } from '../view/format';
+import { isOver, MISSING, notice } from '../view/status';
 import { useFrame, useMarket } from './useMarket';
 
 export function Transport({ source }: { readonly source: MarketSource }) {
   const paused = useMarket(source, (state) => state.paused);
   const speed = useMarket(source, (state) => state.speed);
-  const ended = useMarket(source, (state) => state.time >= source.session.close);
+  const over = useMarket(source, (state) => isOver(state.status));
+  const live = useMarket(source, (state) => state.connection === 'live');
+  const message = useMarket(source, (state) => notice(state, source.kind));
   const timeline = useRef<HTMLDivElement>(null);
-  const { open, close } = source.session;
+  const { start, end } = source.day;
 
   const draw = useCallback(
     (state: MarketState) => {
       const element = timeline.current;
       if (!element) return;
-      const fraction = dayFraction(state.time, source.session);
+      const fraction = state.time === undefined ? 0 : dayFraction(state.time, source.day);
       element.style.setProperty('--done', fraction.toFixed(5));
       element.setAttribute('aria-valuenow', String(Math.round(fraction * 100)));
-      element.setAttribute('aria-valuetext', formatClock(state.time));
+      element.setAttribute(
+        'aria-valuetext',
+        state.time === undefined ? MISSING : formatClock(state.time),
+      );
     },
     [source],
   );
@@ -30,19 +36,26 @@ export function Transport({ source }: { readonly source: MarketSource }) {
         type="button"
         className="play"
         aria-keyshortcuts="Space"
+        disabled={!live}
         onClick={() => {
-          if (ended) source.restart();
+          if (over) source.restart();
           else source.setPaused(!paused);
         }}
       >
-        {ended ? 'Replay day' : paused ? '▶ Play' : '❚❚ Pause'}
+        {over ? 'Replay day' : paused ? '▶ Play' : '❚❚ Pause'}
       </button>
+      {source.kind === 'recorded' && (
+        <button type="button" disabled={!live || over} onClick={source.restart}>
+          Restart
+        </button>
+      )}
       <div className="speeds" role="group" aria-label="Speed">
         {SPEEDS.map((choice) => (
           <button
             key={choice}
             type="button"
             aria-pressed={speed === choice}
+            disabled={!live}
             onClick={() => {
               source.setSpeed(choice);
             }}
@@ -51,17 +64,20 @@ export function Transport({ source }: { readonly source: MarketSource }) {
           </button>
         ))}
       </div>
+      <span className="notice" role="status">
+        {message}
+      </span>
       <div className="day">
-        <span className="muted">{formatClock(open, false)}</span>
+        <span className="muted">{formatClock(start, false)}</span>
         <div
           ref={timeline}
           className="timeline"
           role="progressbar"
-          aria-label="Position in the trading day"
+          aria-label="Position in the day"
           aria-valuemin={0}
           aria-valuemax={100}
         />
-        <span className="muted">{formatClock(close, false)}</span>
+        <span className="muted">{formatClock(end, false)}</span>
       </div>
     </footer>
   );

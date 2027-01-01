@@ -1,15 +1,8 @@
 import { seededRandom } from './random';
 import { SimulatedBook } from './simulatedBook';
-import {
-  STEP_MS,
-  type Instrument,
-  type MarketSource,
-  type MarketState,
-  type Session,
-  type Speed,
-} from './types';
+import { STEP_MS, type Instrument, type MarketSource, type MarketState, type Speed } from './types';
 
-export const SESSION: Session = {
+export const SESSION = {
   date: '2027-01-04',
   open: 9.5 * 3_600_000,
   close: 16 * 3_600_000,
@@ -19,7 +12,7 @@ export const START_TIME = 10.5 * 3_600_000;
 export const MAX_FRAME_MS = 100;
 const LEVELS = 20;
 
-export const INSTRUMENTS: readonly Instrument[] = [
+export const INSTRUMENTS: readonly Required<Instrument>[] = [
   { symbol: 'QNCE', name: 'Quince Orbital', previousClose: 241_300 },
   { symbol: 'VLMR', name: 'Velmora Looms', previousClose: 87_900 },
   { symbol: 'TDPL', name: 'Tidepool Robotics', previousClose: 1_124_500 },
@@ -92,13 +85,19 @@ export function createSimulatedSource(seed: number, schedule: FrameScheduler): S
   open();
 
   return {
-    instruments: INSTRUMENTS,
-    session: SESSION,
+    kind: 'simulated',
+    day: { start: SESSION.open, end: SESSION.close },
     advance,
     read() {
       if (!state) {
         const book = selected();
         state = {
+          connection: 'live',
+          problem: undefined,
+          date: SESSION.date,
+          instruments: INSTRUMENTS,
+          status: time >= SESSION.close ? 'finished' : 'playing',
+          faults: 0,
           symbol,
           time,
           paused,
