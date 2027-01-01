@@ -150,12 +150,6 @@ impl Market {
             .map(|stock| &stock.book)
     }
 
-    pub fn symbols(&self) -> impl Iterator<Item = (u16, Symbol)> {
-        (0..=u16::MAX)
-            .zip(&self.stocks)
-            .filter_map(|(locate, stock)| Some((locate, stock.symbol?)))
-    }
-
     #[must_use]
     pub fn stats(&self) -> &Stats {
         &self.stats
