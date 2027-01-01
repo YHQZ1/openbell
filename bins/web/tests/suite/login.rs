@@ -326,3 +326,28 @@ async fn a_public_address_gets_secure_cookies() {
     let (status, _) = person.request(Method::GET, "/api/me", None).await;
     assert_eq!(status, 401);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn one_person_finishing_many_logins_at_once_gets_one_account() {
+    let world = World::start().await;
+    world.github.next_user(7, "asha");
+    let mut logins = Vec::new();
+    for _ in 0..8 {
+        let person = Person::new(&world.url, &world.origin());
+        let started = start_login(&world, &person).await;
+        logins.push((person, started));
+    }
+    let finishing: Vec<_> = logins
+        .into_iter()
+        .map(|(person, started)| {
+            tokio::spawn(async move { finish(&person, &started.callback, &started.cookie).await })
+        })
+        .collect();
+    for login in finishing {
+        let (status, body, session) = login.await.unwrap();
+        assert_eq!(status, 303, "{body}");
+        assert!(session.is_some());
+    }
+    assert_eq!(world.database.query("SELECT count(*) FROM people"), "1");
+    assert_eq!(world.database.query("SELECT count(*) FROM logins"), "8");
+}

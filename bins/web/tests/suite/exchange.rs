@@ -59,6 +59,7 @@ struct Inner {
     feed_away: bool,
     holding: bool,
     muted: bool,
+    day_ends_at_login: bool,
     door_logins: usize,
     held: Vec<(u32, Vec<u8>)>,
     door: Option<u64>,
@@ -363,6 +364,10 @@ impl Exchange {
         self.change(|inner| inner.muted = muted);
     }
 
+    pub(crate) fn end_the_day_at_the_next_login(&self) {
+        self.change(|inner| inner.day_ends_at_login = true);
+    }
+
     pub(crate) fn door_logins(&self) -> usize {
         self.lock().door_logins
     }
@@ -561,6 +566,9 @@ impl Exchange {
             )?;
             (number, from)
         };
+        if port == Port::Door && self.change(|inner| std::mem::take(&mut inner.day_ends_at_login)) {
+            self.new_day();
+        }
         let writer = {
             let exchange = self.clone();
             let socket = socket.try_clone()?;

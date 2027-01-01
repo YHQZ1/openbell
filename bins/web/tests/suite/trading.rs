@@ -389,3 +389,16 @@ async fn a_trade_with_yourself_cancels_the_older_order() {
     assert_eq!(note["number"], 2);
     assert_eq!(note["reason"], "would_trade_with_yourself");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_page_that_falls_behind_is_told_to_read_the_portfolio_again() {
+    let world = World::start().await;
+    let asha = world.person(1, "asha").await;
+    let mut page = asha.listen();
+    page.next().unwrap();
+    for number in 1..=20_000 {
+        let order = enter(number, "AAA", Side::Buy, 1, 1_000_000, TimeInForce::Day);
+        world.exchange.send(asha.account, order);
+    }
+    page.until(|m| m["type"] == "refresh");
+}

@@ -110,7 +110,6 @@ impl Desk {
 
     pub(crate) fn subscribe(&self, person: u32) -> Option<broadcast::Receiver<Note>> {
         let mut pages = lock(&self.pages);
-        pages.retain(|_, sender| sender.receiver_count() > 0);
         let sender = pages
             .entry(person)
             .or_insert_with(|| broadcast::Sender::new(NOTES_WAITING));

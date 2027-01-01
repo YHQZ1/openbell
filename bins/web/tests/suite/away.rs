@@ -2,12 +2,22 @@ use openbell_protocol::itch::Side;
 use openbell_protocol::ouch::TimeInForce;
 use serde_json::{Value, json};
 
-use crate::harness::{Person, World, click, enter, eventually};
+use crate::harness::{Page, Person, World, click, enter, eventually};
 
 const GRAND: u64 = 1_000_000_000;
 
 async fn status(person: &Person, wanted: &str) {
     eventually(wanted, async || person.me().await["exchange"] == wanted).await;
+}
+
+async fn never_called_unconfirmed(asha: &Person, page: &mut Page) {
+    let body = asha.limit(99, "AAA", "buy", 1, 1_000_000);
+    assert_eq!(asha.order(&body).await.0, 202);
+    let heard = page.until(|m| m["click"] == click(99));
+    assert!(
+        heard.iter().all(|m| m["type"] != "not_confirmed"),
+        "{heard:?}"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -86,7 +96,7 @@ async fn an_order_carried_out_while_the_connection_was_down_is_found() {
     status(&asha, "ready").await;
     assert_eq!(asha.settled(&body).await["status"], "accepted");
     assert_eq!(world.exchange.accepted(asha.account), [click(1)]);
-    page.until(|m| m["status"] == "ready");
+    never_called_unconfirmed(&asha, &mut page).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -245,4 +255,89 @@ async fn with_the_feed_away_nothing_is_priced() {
     })
     .await;
     assert_eq!(asha.me().await["exchange"], "ready");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_click_cut_off_by_midnight_is_not_called_unconfirmed() {
+    let world = World::start().await;
+    let mut asha = world.person(1, "asha").await;
+    let mut page = asha.listen();
+    page.next().unwrap();
+    world.exchange.hold();
+    let body = asha.limit(1, "AAA", "buy", 1, 1_000_000);
+    assert_eq!(asha.order(&body).await.0, 202);
+    eventually("it arrived", async || world.exchange.held() == 1).await;
+    let old_day = asha.day.clone();
+    world.exchange.new_day();
+    world.exchange.lose_held();
+    eventually("the new day", async || {
+        let me = asha.me().await;
+        me["exchange"] == "ready" && me["day"] != old_day.as_str()
+    })
+    .await;
+    asha.ready().await;
+    never_called_unconfirmed(&asha, &mut page).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_day_that_ends_between_the_two_logins_starts_the_reading_again() {
+    let world = World::start().await;
+    let mut asha = world.person(1, "asha").await;
+    for number in 1..=5 {
+        let body = asha.limit(number, "AAA", "buy", 1, 1_000_000);
+        assert_eq!(asha.order(&body).await.0, 202);
+        asha.settled(&body).await;
+    }
+    let old_day = asha.day.clone();
+    world.exchange.stop();
+    status(&asha, "away").await;
+    world.exchange.end_the_day_at_the_next_login();
+    world.exchange.come_back();
+    asha.ready().await;
+    assert_ne!(asha.day, old_day);
+    let portfolio = asha.portfolio().await;
+    assert_eq!(portfolio["browser"]["cash"], GRAND);
+    assert_eq!(portfolio["browser"]["orders"], json!([]));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn while_it_is_reading_the_day_again_it_says_so_and_sends_nothing() {
+    let world = World::start().await;
+    let asha = world.person(1, "asha").await;
+    world.exchange.stop();
+    status(&asha, "away").await;
+    world.exchange.mute(true);
+    world.exchange.come_back();
+    status(&asha, "catching_up").await;
+    let body = asha.limit(1, "AAA", "buy", 1, 1_000_000);
+    let (code, answer) = asha.order(&body).await;
+    assert_eq!((code, &answer["error"]), (503, &json!("exchange_away")));
+
+    world.exchange.stop();
+    world.exchange.mute(false);
+    world.exchange.come_back();
+    status(&asha, "ready").await;
+    assert_eq!(world.exchange.accepted(asha.account), Vec::<String>::new());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_account_is_asked_for_once_however_often_the_page_looks() {
+    let world = World::start().await;
+    world.exchange.mute(true);
+    world.github.next_user(1, "asha");
+    let mut asha = Person::new(&world.url, &world.origin());
+    asha.log_in().await;
+    let account = asha.me().await["browser_account"].as_u64().unwrap();
+    for _ in 0..3 {
+        asha.me().await;
+    }
+    assert_eq!(asha.post("/api/key", &json!({})).await.0, 201);
+    let key = format!("key {}", account + 1);
+    eventually("the key arrived", async || {
+        world.exchange.heard().contains(&key)
+    })
+    .await;
+    let join = format!("join {account}");
+    let heard = world.exchange.heard();
+    assert_eq!(heard.iter().filter(|&line| *line == join).count(), 1);
 }

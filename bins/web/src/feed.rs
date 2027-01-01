@@ -114,3 +114,53 @@ impl Prices {
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
+
+#[cfg(test)]
+mod tests {
+    use openbell_protocol::itch::{Message, Price};
+
+    use super::*;
+
+    const STOCK: Symbol = Symbol(*b"AAA     ");
+
+    fn hear(prices: &Prices, body: Body) {
+        let message = Message {
+            locate: 1,
+            tracking: 0,
+            timestamp: 0,
+            body,
+        };
+        let mut bytes = Vec::new();
+        message.encode(&mut bytes).unwrap();
+        lock(&prices.books).hear(&bytes).unwrap();
+    }
+
+    #[test]
+    fn a_half_read_feed_gives_no_prices() {
+        let prices = Prices::default();
+        *lock(&prices.books) = Books {
+            connected: true,
+            behind: 2,
+            ..Books::default()
+        };
+        let directory = Body::StockDirectory {
+            symbol: STOCK,
+            round_lot: 100,
+        };
+        hear(&prices, directory);
+        assert_eq!(prices.known(STOCK), None);
+        assert_eq!(prices.best(STOCK, Side::Buy), Err(NoPrice::Away));
+        let bid = Body::AddOrder {
+            order: 1,
+            side: Side::Buy,
+            shares: 10,
+            symbol: STOCK,
+            price: Price(500),
+            firm: None,
+        };
+        hear(&prices, bid);
+        assert_eq!(prices.known(STOCK), Some(true));
+        assert_eq!(prices.best(STOCK, Side::Buy), Ok(500));
+        assert_eq!(prices.best(STOCK, Side::Sell), Err(NoPrice::NobodyThere));
+    }
+}
