@@ -486,3 +486,79 @@ describe('the bot key', () => {
     expect(await again).toBe(true);
   });
 });
+
+describe('what arrives late or out of order', () => {
+  it('keeps a fill when a portfolio read before it still shows the order untouched', async () => {
+    const { server, live, first, post } = await placed(LIMIT);
+    await post().answer(200, { status: 'accepted', order: order() });
+    const early = server.pending('/api/portfolio');
+    const part = order({ open: 20, filled: 10 });
+    await live.latest().say(event('filled', { shares: 10, price: 800_000, order: part }));
+    await early.answer(200, portfolio({ browser: account({ orders: [order()] }) }));
+    expect(first().order).toMatchObject({ open: 20, filled: 10 });
+  });
+
+  it('does not finish a waiting order from another day’s portfolio', async () => {
+    const { server, first, post } = await placed(LIMIT);
+    await post().answer(200, { status: 'accepted', order: order() });
+    await server.pending('/api/portfolio').answer(200, portfolio({ day: 'OB20270103' }));
+    expect(first().order).toMatchObject({ state: 'waiting' });
+  });
+
+  it('keeps only the latest twenty clicks', async () => {
+    const { desk, server, clock, logIn } = testDesk();
+    await logIn();
+    for (let placed = 0; placed < 21; placed += 1) {
+      desk.place(BUY);
+      await server.pending('/api/orders').answer(200, { status: 'rejected', reason: 'other' });
+      await clock.pass(600);
+    }
+    expect(desk.read().clicks).toHaveLength(20);
+    expect(desk.read().clicks[0]?.body.click).toBe('click000000021');
+  });
+
+  it('ignores an answer to a request made before logging out', async () => {
+    const { desk, server, post } = await placed();
+    const old = post();
+    void desk.logOut();
+    await server.pending('/auth/logout').answer(204);
+    desk.start();
+    await server.pending('/api/me').answer(200, ME);
+    await old.answer(401, error('not_logged_in'));
+    expect(desk.read().session.kind).toBe('in');
+  });
+
+  it('frees a cancel button when the portfolio no longer lists the order', async () => {
+    const { desk, server, live, clock, logIn } = testDesk();
+    await logIn(ME, portfolio({ browser: account({ orders: [order()] }) }));
+    desk.cancel('browser', 1);
+    await server.pending('/api/cancel').answer(202, { status: 'sent' });
+    await live.latest().say({ type: 'refresh' });
+    await server.pending('/api/portfolio').answer(200, portfolio());
+    await clock.pass(0);
+    expect(desk.read().cancelling).toEqual(new Set());
+  });
+
+  it('reconnects quickly again after a connection that worked', async () => {
+    const { server, live, clock, logIn } = testDesk();
+    await logIn();
+    for (const wait of [500, 1_000]) {
+      await live.latest().drop();
+      await clock.pass(wait);
+      await server.pending('/api/me').answer(200, ME);
+    }
+    await live.latest().say(HELLO);
+    await live.latest().drop();
+    await clock.pass(500);
+    expect(server.waiting('/api/me')).toBe(1);
+  });
+
+  it('stays logged in on the page when one check of the login fails', async () => {
+    const { desk, server, live, clock, logIn } = testDesk();
+    await logIn();
+    await live.latest().drop();
+    await clock.pass(500);
+    await server.pending('/api/me').answer(undefined);
+    expect(desk.read().session.kind).toBe('in');
+  });
+});

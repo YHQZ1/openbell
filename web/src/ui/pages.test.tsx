@@ -486,6 +486,13 @@ describe('the portfolio page', () => {
     expect(text()).toContain('That order is no longer waiting.');
   });
 
+  it('does not offer to cancel while the exchange is away', async () => {
+    const page = open('/portfolio');
+    await page.signIn(ME, held);
+    await doing(() => page.live.latest().say({ type: 'exchange', status: 'away', day: null }));
+    expect(button('Cancel buy 5 BRASSOWL at 80.00').disabled).toBe(true);
+  });
+
   it('lists past trades of both, newest first', async () => {
     const page = open('/portfolio');
     await page.signIn(ME, held);
@@ -586,6 +593,15 @@ describe('the bot page', () => {
     await page.answer('/api/key', 204);
     await page.answer('/api/me', 200, ME);
     expect(text()).toContain('No key is on');
+  });
+
+  it('takes the new key off the page when it is switched off', async () => {
+    const page = await bot();
+    await press(button('Make a key'));
+    await page.answer('/api/key', 201, made);
+    await press(button('Switch the key off'));
+    await page.answer('/api/key', 204);
+    expect(text()).not.toContain('AB3DE5FG7H');
   });
 
   it('says why a key could not be made', async () => {
