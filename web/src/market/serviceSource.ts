@@ -13,6 +13,7 @@ import { parseMessage, type ServerMessage, type Update } from './wire';
 export const FIRST_RETRY_MS = 500;
 export const LONGEST_RETRY_MS = 10_000;
 export const RECORDED_DAY = { start: 3 * 3_600_000, end: 20 * 3_600_000 };
+export const BACK_FOR_MS = 5_000;
 
 export interface Socket {
   send(text: string): void;
@@ -45,6 +46,18 @@ function emptyStock() {
 const STATUS = { complete: 'finished', 'cut-off': 'cut-off', failed: 'failed' } as const;
 
 export function createReplaySource(connect: Connect, delay: Delay): MarketSource {
+  return createServiceSource('recorded', connect, delay);
+}
+
+export function createLiveSource(connect: Connect, delay: Delay): MarketSource {
+  return createServiceSource('live', connect, delay);
+}
+
+function createServiceSource(
+  kind: 'recorded' | 'live',
+  connect: Connect,
+  delay: Delay,
+): MarketSource {
   const listeners = new Set<() => void>();
   const first = emptyStock();
   let history = first.history;
@@ -66,6 +79,7 @@ export function createReplaySource(connect: Connect, delay: Delay): MarketSource
   let asked = false;
   let wantedPaused = false;
   let wantedSpeed: Speed = 1;
+  let away = false;
 
   function change(next: Partial<MarketState>): void {
     state = { ...state, ...next };
@@ -113,11 +127,29 @@ export function createReplaySource(connect: Connect, delay: Delay): MarketSource
     });
   }
 
+  function follow(message: Extract<ServerMessage, { type: 'feed' }>): void {
+    if (kind !== 'live') return;
+    const back = message.state === 'live' && away;
+    if (message.state === 'lost') away = true;
+    if (message.state === 'live') away = false;
+    const broken =
+      message.state === 'broken'
+        ? { ...cleared(), instruments: [], time: undefined, problem: message.reason }
+        : {};
+    change({ ...broken, exchange: back ? 'back' : message.state, date: message.date });
+    if (back) {
+      delay(BACK_FOR_MS, () => {
+        if (state.exchange === 'back') change({ exchange: 'live' });
+      });
+    }
+  }
+
   function receive(message: ServerMessage): void {
     switch (message.type) {
       case 'hello':
         retry = FIRST_RETRY_MS;
         asked = false;
+        away = false;
         change({
           ...cleared(),
           connection: 'live',
@@ -127,6 +159,7 @@ export function createReplaySource(connect: Connect, delay: Delay): MarketSource
           time: undefined,
           status: 'seeking',
           faults: 0,
+          exchange: kind === 'live' ? 'connecting' : undefined,
         });
         if (wantedSpeed !== 1) send({ type: 'speed', speed: wantedSpeed });
         if (wantedPaused) send({ type: 'pause', paused: true });
@@ -142,6 +175,9 @@ export function createReplaySource(connect: Connect, delay: Delay): MarketSource
         break;
       case 'update':
         apply(message);
+        break;
+      case 'feed':
+        follow(message);
         break;
       case 'error':
         change({ problem: message.message });
@@ -180,8 +216,8 @@ export function createReplaySource(connect: Connect, delay: Delay): MarketSource
   open();
 
   return {
-    kind: 'recorded',
-    day: RECORDED_DAY,
+    kind,
+    day: kind === 'recorded' ? RECORDED_DAY : undefined,
     read: () => state,
     subscribe(listener) {
       listeners.add(listener);
@@ -196,14 +232,17 @@ export function createReplaySource(connect: Connect, delay: Delay): MarketSource
       ask();
     },
     setPaused(paused) {
+      if (kind === 'live') return;
       wantedPaused = paused;
       send({ type: 'pause', paused });
     },
     setSpeed(speed) {
+      if (kind === 'live') return;
       wantedSpeed = speed;
       send({ type: 'speed', speed });
     },
     restart() {
+      if (kind === 'live') return;
       wantedPaused = false;
       send({ type: 'restart' });
     },

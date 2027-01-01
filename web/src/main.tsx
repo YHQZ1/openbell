@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { browserFrames } from './market/browserFrames';
 import { browserDelay, browserSocket } from './market/browserSocket';
 import { chooseSource } from './market/chooseSource';
-import { createReplaySource } from './market/replaySource';
+import { createLiveSource, createReplaySource } from './market/serviceSource';
 import { createSimulatedSource } from './market/simulatedSource';
 import { App } from './ui/App';
 import { COLORS } from './view/colors';
@@ -19,10 +19,13 @@ for (const [name, value] of Object.entries(COLORS)) {
 }
 
 const choice = chooseSource(import.meta.env.VITE_MARKET_SOURCE, import.meta.env.VITE_MARKET_URL);
-const source =
-  choice.kind === 'recorded'
-    ? createReplaySource(browserSocket(choice.url), browserDelay)
-    : createSimulatedSource(SEED, browserFrames);
+function createSource() {
+  if (choice.kind === 'simulated') return createSimulatedSource(SEED, browserFrames);
+  const create = choice.kind === 'live' ? createLiveSource : createReplaySource;
+  return create(browserSocket(choice.url), browserDelay);
+}
+
+const source = createSource();
 
 createRoot(root).render(
   <StrictMode>

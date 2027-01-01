@@ -1,4 +1,12 @@
-import { DEPTH, SHOWN_TRADES, SPEEDS, type Level, type Speed, type Trade } from './types';
+import {
+  DEPTH,
+  SHOWN_TRADES,
+  SPEEDS,
+  type Feed,
+  type Level,
+  type Speed,
+  type Trade,
+} from './types';
 
 const VERSION = 1;
 const MOST_SAMPLES = 4_096;
@@ -34,6 +42,12 @@ export type ServerMessage =
   | { readonly type: 'instruments'; readonly symbols: readonly string[] }
   | { readonly type: 'stock'; readonly symbol: string; readonly trades: readonly Trade[] }
   | { readonly type: 'error'; readonly code: string; readonly message: string }
+  | {
+      readonly type: 'feed';
+      readonly state: Feed;
+      readonly date: string | undefined;
+      readonly reason: string | undefined;
+    }
   | Update;
 
 class Invalid extends Error {}
@@ -127,6 +141,12 @@ function ended(value: unknown): 'complete' | 'cut-off' | 'failed' {
   return value === 'complete' || value === 'cut-off' || value === 'failed' ? value : fail();
 }
 
+const FEEDS = ['connecting', 'catching-up', 'live', 'lost', 'broken'] as const;
+
+function feed(value: unknown): Feed {
+  return FEEDS.find((state) => state === value) ?? fail();
+}
+
 function message(fields: Fields): ServerMessage {
   switch (fields.type) {
     case 'hello':
@@ -137,6 +157,13 @@ function message(fields: Fields): ServerMessage {
       return { type: 'stock', symbol: text(fields.symbol), trades: trades(fields.trades) };
     case 'error':
       return { type: 'error', code: text(fields.code), message: text(fields.message) };
+    case 'feed':
+      return {
+        type: 'feed',
+        state: feed(fields.state),
+        date: optional(fields.date, date),
+        reason: optional(fields.reason, text),
+      };
     case 'update':
       return {
         type: 'update',

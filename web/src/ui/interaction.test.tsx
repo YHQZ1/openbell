@@ -31,12 +31,12 @@ const started: MarketState = {
   history: { first: 0, end: 0, at: () => undefined },
 };
 
-function open(changes: Partial<MarketState> = {}) {
+function open(changes: Partial<MarketState> = {}, kind: MarketSource['kind'] = 'recorded') {
   let state = { ...started, ...changes };
   const listeners = new Set<() => void>();
   const source = {
-    kind: 'recorded',
-    day: { start: 3 * 3_600_000, end: 20 * 3_600_000 },
+    kind,
+    day: kind === 'live' ? undefined : { start: 3 * 3_600_000, end: 20 * 3_600_000 },
     read: () => state,
     subscribe: (listener: () => void) => {
       listeners.add(listener);
@@ -197,6 +197,26 @@ describe('controls', () => {
     expect(press('a').defaultPrevented).toBe(false);
     press(' ', document.body, { ctrlKey: true });
     expect(source.setPaused).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves the space bar alone on a live market, which cannot be paused', () => {
+    const { source } = open({ exchange: 'live' }, 'live');
+    expect(press(' ').defaultPrevented).toBe(false);
+    expect(source.setPaused).not.toHaveBeenCalled();
+    expect(press('/').defaultPrevented).toBe(true);
+    expect(document.title).toBe('Openbell · live market');
+  });
+
+  it('dims the book while the exchange is away and restores it after', () => {
+    const { change } = open({ exchange: 'live' }, 'live');
+    const main = find('main');
+    expect(main.classList.contains('stale')).toBe(false);
+    change({ exchange: 'lost' });
+    expect(main.classList.contains('stale')).toBe(true);
+    expect(find('.connection').textContent).toBe('Exchange lost');
+    change({ exchange: 'back' });
+    expect(main.classList.contains('stale')).toBe(false);
+    expect(find('.notice').textContent).toBe('The exchange is back');
   });
 
   it('lets space press a button reached with the keyboard, but not one that was clicked', () => {

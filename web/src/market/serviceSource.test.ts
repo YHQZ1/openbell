@@ -1,10 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  BACK_FOR_MS,
+  createLiveSource,
   createReplaySource,
   FIRST_RETRY_MS,
   LONGEST_RETRY_MS,
   type SocketEvents,
-} from './replaySource';
+} from './serviceSource';
 import { levelsOf } from './ladder';
 
 const hello = { type: 'hello', date: '2019-07-30' };
@@ -41,10 +43,10 @@ const sample = {
   hidden: 3,
 };
 
-function harness() {
+function harness(create = createReplaySource) {
   const sockets: { events: SocketEvents; sent: unknown[]; closed: boolean }[] = [];
   const waits: { ms: number; run: () => void }[] = [];
-  const source = createReplaySource(
+  const source = create(
     (events) => {
       const socket = { events, sent: [] as unknown[], closed: false };
       sockets.push(socket);
@@ -296,5 +298,103 @@ describe('replay source', () => {
     listener.mockClear();
     say(listed);
     expect(listener).not.toHaveBeenCalled();
+  });
+});
+
+const exchange = (state: string, reason: string | null = null) => ({
+  type: 'feed',
+  state,
+  date: '2027-01-02',
+  reason,
+});
+
+describe('live source', () => {
+  function watchingLive() {
+    const found = harness(createLiveSource);
+    found.say({ type: 'hello', date: null }, exchange('live'), listed);
+    found.source.select('AAPL');
+    found.say({ type: 'stock', symbol: 'AAPL', trades: [trade(1)] });
+    found.say(update({ samples: [sample] }));
+    found.sent();
+    return found;
+  }
+
+  it('is a live market with no day to move through', () => {
+    const { source, say } = harness(createLiveSource);
+    expect(source.kind).toBe('live');
+    expect(source.day).toBeUndefined();
+    say({ type: 'hello', date: null });
+    expect(source.read()).toMatchObject({ exchange: 'connecting', date: undefined });
+    say(exchange('catching-up'));
+    expect(source.read()).toMatchObject({ exchange: 'catching-up', date: '2027-01-02' });
+    say(exchange('live'));
+    expect(source.read().exchange).toBe('live');
+  });
+
+  it('is never paused, sped up or restarted', () => {
+    const { source, sent, waits, latest, say } = watchingLive();
+    source.setPaused(true);
+    source.setSpeed(100);
+    source.restart();
+    expect(sent()).toEqual([]);
+    latest().events.closed();
+    waits.at(-1)?.run();
+    say({ type: 'hello', date: null });
+    expect(sent()).toEqual([]);
+  });
+
+  it('keeps the book while the exchange is away and says when it is back', () => {
+    const { source, say, waits } = watchingLive();
+    say(exchange('lost'));
+    expect(source.read()).toMatchObject({ exchange: 'lost', lastPrice: 101 });
+    expect(source.read().book.bids).toHaveLength(1);
+    say(exchange('catching-up'));
+    expect(waits).toHaveLength(0);
+    say(exchange('live'));
+    expect(source.read().exchange).toBe('back');
+    expect(waits.map((wait) => wait.ms)).toEqual([BACK_FOR_MS]);
+    waits[0]?.run();
+    expect(source.read().exchange).toBe('live');
+    say(exchange('live'));
+    expect(source.read().exchange).toBe('live');
+    expect(source.read().history.end).toBe(1);
+  });
+
+  it('is not moved to live by an old timer once the exchange is lost again', () => {
+    const { source, say, waits } = watchingLive();
+    say(exchange('lost'), exchange('live'), exchange('lost'));
+    waits[0]?.run();
+    expect(source.read().exchange).toBe('lost');
+  });
+
+  it('shows no book and no stocks once the feed cannot be trusted', () => {
+    const { source, say } = watchingLive();
+    say(exchange('broken', 'the log was replaced'));
+    expect(source.read()).toMatchObject({
+      exchange: 'broken',
+      problem: 'the log was replaced',
+      instruments: [],
+      time: undefined,
+      lastPrice: undefined,
+      book: { bids: [], asks: [] },
+      trades: [],
+    });
+    expect(source.read().history.end).toBe(0);
+  });
+
+  it('does not say the exchange is back after the service itself was restarted', () => {
+    const { source, say, waits, latest } = watchingLive();
+    say(exchange('lost'));
+    latest().events.closed();
+    waits.at(-1)?.run();
+    say({ type: 'hello', date: null }, exchange('live'));
+    expect(source.read().exchange).toBe('live');
+  });
+
+  it('is ignored by a replay', () => {
+    const { source, say } = harness();
+    say(hello, exchange('broken', 'nonsense'));
+    expect(source.read().exchange).toBeUndefined();
+    expect(source.read()).toMatchObject({ date: '2019-07-30', problem: undefined });
   });
 });

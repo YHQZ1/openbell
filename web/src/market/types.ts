@@ -10,6 +10,9 @@ export type Side = 'buy' | 'sell';
 export type Connection = 'connecting' | 'live' | 'disconnected';
 export type Status = 'seeking' | 'playing' | 'finished' | 'cut-off' | 'failed';
 
+export type Feed = 'connecting' | 'catching-up' | 'live' | 'lost' | 'broken';
+export type Exchange = Feed | 'back';
+
 export interface Instrument {
   readonly symbol: string;
   readonly name?: string;
@@ -59,6 +62,7 @@ export interface History {
 
 export interface MarketState {
   readonly connection: Connection;
+  readonly exchange?: Exchange | undefined;
   readonly problem: string | undefined;
   readonly date: string | undefined;
   readonly instruments: readonly Instrument[];
@@ -75,8 +79,8 @@ export interface MarketState {
 }
 
 export interface MarketSource {
-  readonly kind: 'simulated' | 'recorded';
-  readonly day: Day;
+  readonly kind: 'simulated' | 'recorded' | 'live';
+  readonly day: Day | undefined;
   readonly read: () => MarketState;
   readonly subscribe: (listener: () => void) => () => void;
   readonly select: (symbol: string) => void;
