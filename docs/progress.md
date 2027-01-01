@@ -4,7 +4,7 @@ Last updated: 1 January 2027
 
 **Now:** stage 1 of 5, [replay a real Nasdaq day](stage-1-replay.md).
 
-**Next:** connect the [order book](code-guide.md#the-order-book) to the replay tool, with one book per stock, then add the state hash and priority check. This needs a short design first.
+**Next:** a WebSocket service that feeds the live view, and a benchmark of the order book.
 
 ## Stage 1
 
@@ -12,7 +12,7 @@ Last updated: 1 January 2027
 - [x] ITCH 5.0 parser
 - [x] Replay tool that counts messages and reports bad ones
 - [x] Order book, tested against a slow version
-- [ ] Replay tool rebuilds every stock's book, with a state hash and priority check
+- [x] Replay tool rebuilds every stock's book, with a state hash and priority check
 - [x] Parser fuzzing
 - [ ] WebSocket service and live view
 - [ ] Full-day run, benchmarks and write-up
@@ -36,3 +36,5 @@ Last updated: 1 January 2027
 **1 January 2027.** The owner approved the order book design and it was built in `crates/book`. The replay tool does not use it yet. As a one-off check, a throwaway program ran the slice through it: all 149,601 book changes were accepted, no bid was ever above an ask, and the 9,997 orders left at the end matched a separate Python version, including their order in line. That program was not kept, so the check becomes repeatable only when the replay tool uses the book.
 
 **1 January 2027.** Added fuzzing for the parser and the frame reader. In a 60-second run they handled 72 million and 9 million inputs with no crash, and the fuzzers caught every bug planted to test them.
+
+**1 January 2027.** The replay tool now rebuilds every stock's book. On the 30 July 2019 slice it made 149,601 book changes and refused none. All 186 executions hit the first order in line, no book was locked or crossed, and the state hash was `a1b139e64e762e7a`. Two separate Python versions gave the same hash, one of them written only from the documented format. The slice ends at 04:07, so normal trading is still unchecked.

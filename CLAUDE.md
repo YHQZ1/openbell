@@ -39,4 +39,4 @@ cargo test -p openbell-protocol
 cargo run --release -p openbell-replay -- data/07302019-slice.gz
 ```
 
-The slice is the first part of a real day and exists only on the owner's machine. It is cut off, so the replay tool exits with an error after printing its counts. Expected: 386,783 messages and no decode failures.
+The slice is the first part of a real day and exists only on the owner's machine. It is cut off, so the replay tool exits with an error after printing its counts. Expected: 386,783 messages, nothing refused, and state `a1b139e64e762e7a`.
