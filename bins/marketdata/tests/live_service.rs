@@ -1,10 +1,11 @@
+mod programs;
 mod sockets;
 
 use std::fs::File;
-use std::io::{BufRead, BufReader, Read};
-use std::net::{SocketAddr, TcpListener};
+use std::io::Read;
+use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::Command;
 use std::sync::OnceLock;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -16,6 +17,7 @@ use openbell_protocol::ouch::{ClOrdId, EnterOrder, Inbound, Outbound, TimeInForc
 use openbell_protocol::soup::ClientPacket;
 use openbell_replay::Market;
 use openbell_sequencer::{Header, Log};
+use programs::{Running, build, free_port, start_exchange};
 use serde_json::{Value, json};
 use sockets::{Service, Socket, connect, receive, send, service, until, update};
 use tempfile::TempDir;
@@ -37,28 +39,7 @@ fn password() -> String {
 
 fn exchange_program() -> &'static Path {
     static PROGRAM: OnceLock<PathBuf> = OnceLock::new();
-    PROGRAM.get_or_init(|| {
-        let mut build = Command::new(env!("CARGO"));
-        build.args([
-            "build",
-            "--package",
-            "openbell-exchange",
-            "--message-format",
-            "json",
-        ]);
-        if !cfg!(debug_assertions) {
-            build.arg("--release");
-        }
-        let output = build.stderr(Stdio::inherit()).output().unwrap();
-        assert!(output.status.success());
-        String::from_utf8(output.stdout)
-            .unwrap()
-            .lines()
-            .filter_map(|line| serde_json::from_str::<Value>(line).ok())
-            .filter(|line| line["target"]["name"] == "openbell-exchange")
-            .find_map(|line| line["executable"].as_str().map(PathBuf::from))
-            .expect("cargo names the program it built")
-    })
+    PROGRAM.get_or_init(|| build("openbell-exchange"))
 }
 
 struct Home {
@@ -69,29 +50,8 @@ struct Home {
 }
 
 struct Exchange {
-    process: Child,
+    process: Running,
     orders: SocketAddr,
-}
-
-impl Exchange {
-    fn kill(&mut self) {
-        let _gone = self.process.kill();
-        let _status = self.process.wait();
-    }
-}
-
-impl Drop for Exchange {
-    fn drop(&mut self) {
-        self.kill();
-    }
-}
-
-fn free_port() -> u16 {
-    TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
 }
 
 impl Home {
@@ -136,23 +96,15 @@ impl Home {
 
     fn start(&self, day: &str) -> Exchange {
         let [orders, feed] = self.ports.map(|port| port.to_string());
-        let mut process = Command::new(exchange_program())
+        let mut command = Command::new(exchange_program());
+        command
             .arg("--config")
             .arg(self.path("exchange.json"))
             .arg("--log")
             .arg(self.log())
-            .args(["--day", day, "--port", &orders, "--feed-port", &feed])
-            .stdout(Stdio::piped())
-            .spawn()
-            .unwrap();
-        let output = BufReader::new(process.stdout.take().unwrap());
-        let ready = output
-            .lines()
-            .map(Result::unwrap)
-            .any(|line| line.starts_with("session "));
-        assert!(ready, "the exchange did not start");
+            .args(["--day", day, "--port", &orders, "--feed-port", &feed]);
         Exchange {
-            process,
+            process: start_exchange(command),
             orders: ([127, 0, 0, 1], self.ports[0]).into(),
         }
     }
@@ -368,7 +320,7 @@ fn a_viewer_watches_the_exchange_trade_and_a_late_one_sees_the_same() {
     });
 
     let (live_trades, _) = late_joiner(&service);
-    exchange.kill();
+    exchange.process.kill();
     let truth = home.truth(DAY_NUMBER);
     assert_eq!(live_trades, truth.trades);
     assert_shows(&service, &truth);
@@ -385,7 +337,7 @@ fn a_killed_exchange_is_followed_again_and_ends_with_the_same_books() {
     trade_once(&home, &exchange, 20);
     update(&mut viewer, |update| update["last"] != Value::Null);
 
-    exchange.kill();
+    exchange.process.kill();
     feed(&mut viewer, "lost");
     thread::sleep(Duration::from_millis(500));
     let mut exchange = home.start(DAY);
@@ -394,7 +346,7 @@ fn a_killed_exchange_is_followed_again_and_ends_with_the_same_books() {
     thread::sleep(Duration::from_millis(300));
 
     let (live_trades, live_shown) = late_joiner(&service);
-    exchange.kill();
+    exchange.process.kill();
     let truth = home.truth(DAY_NUMBER);
     assert!((40..50).contains(&truth.trades.len()));
     assert_eq!(live_trades, truth.trades);
@@ -448,7 +400,7 @@ fn a_lost_log_is_said_and_no_book_is_shown() {
     trade_once(&home, &exchange, 5);
     update(&mut viewer, |update| update["last"] != Value::Null);
 
-    exchange.kill();
+    exchange.process.kill();
     std::fs::remove_file(home.log()).unwrap();
     let _exchange = home.start(DAY);
     assert_nothing_is_shown(&service, &mut viewer, "lost messages");
@@ -462,7 +414,7 @@ fn a_new_trading_day_is_said_and_no_book_is_shown() {
     let mut viewer = connect(&service);
     listed(&mut viewer);
 
-    exchange.kill();
+    exchange.process.kill();
     std::fs::remove_file(home.log()).unwrap();
     let _exchange = home.start("20270105");
     assert_nothing_is_shown(&service, &mut viewer, "no longer has the session");
@@ -518,6 +470,6 @@ fn a_viewer_who_stops_reading_holds_nobody_up_and_catches_up_later() {
     );
 
     update(&mut slow, shows_it);
-    exchange.kill();
+    exchange.process.kill();
     assert_shows(&service, &home.truth(DAY_NUMBER));
 }

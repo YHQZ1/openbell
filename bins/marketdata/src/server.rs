@@ -23,7 +23,7 @@ use crate::viewer::{Start, Viewer};
 use crate::wire::{Command, ErrorCode, Outgoing, Rejected, encode, parse_command};
 
 pub const MAX_VIEWERS: usize = 4;
-pub const LIVE_VIEWERS: usize = 256;
+pub const LIVE_VIEWERS: usize = 1_024;
 
 const TICK: Duration = Duration::from_micros(16_667);
 const LARGEST_COMMAND: usize = 4_096;
