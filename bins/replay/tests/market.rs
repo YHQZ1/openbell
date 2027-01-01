@@ -268,7 +268,7 @@ fn an_execution_away_from_the_front_of_the_line_is_reported() {
                 order: 2,
                 shares: 1,
                 match_number: 1,
-                price: Some(Price(550)),
+                price: Some(Price(450)),
                 printable: false,
             },
         ),
@@ -299,6 +299,69 @@ fn an_execution_that_fills_the_first_order_counts_as_first_in_line() {
     ]);
     assert_eq!(market.stats().executions, 2);
     assert_eq!(market.stats().out_of_turn.count, 0);
+}
+
+#[test]
+fn a_better_price_than_shown_explains_a_trade_out_of_turn() {
+    let better = |order, price| {
+        let market = market(&[
+            add(APPLE, 1, Side::Buy, 10, 500),
+            add(APPLE, 2, Side::Buy, 10, 500),
+            add(APPLE, 3, Side::Buy, 10, 499),
+            add(APPLE, 4, Side::Sell, 10, 600),
+            add(APPLE, 5, Side::Sell, 10, 600),
+            add(APPLE, 6, Side::Sell, 10, 601),
+            printed(APPLE, order, 1, price, true),
+        ]);
+        let stats = market.stats();
+        (stats.better_than_shown, stats.out_of_turn.count)
+    };
+    assert_eq!(better(1, 501), (0, 0));
+    assert_eq!(better(2, 501), (1, 0));
+    assert_eq!(better(2, 500), (0, 1));
+    assert_eq!(better(2, 499), (0, 1));
+    assert_eq!(better(3, 501), (0, 1));
+    assert_eq!(better(4, 599), (0, 0));
+    assert_eq!(better(5, 599), (1, 0));
+    assert_eq!(better(5, 600), (0, 1));
+    assert_eq!(better(5, 601), (0, 1));
+    assert_eq!(better(6, 599), (0, 1));
+}
+
+#[test]
+fn regression_an_early_order_announced_late_is_still_first_in_line() {
+    let market = market(&[
+        add(APPLE, 20, Side::Buy, 10, 500),
+        add(APPLE, 10, Side::Buy, 10, 500),
+        execute(APPLE, 10, 10),
+        execute(APPLE, 20, 10),
+    ]);
+    assert_eq!(market.stats().executions, 2);
+    assert_eq!(market.stats().out_of_turn.count, 0);
+}
+
+#[test]
+fn locked_and_crossed_books_are_kept_apart_while_trading_is_stopped() {
+    let state = |locate, state| {
+        let symbol = Symbol(*b"IGNORED ");
+        at(locate, 0, Body::TradingAction { symbol, state })
+    };
+    let market = market(&[
+        state(APPLE, b'H'),
+        add(APPLE, 1, Side::Buy, 10, 500),
+        add(APPLE, 2, Side::Sell, 10, 500),
+        state(APPLE, b'P'),
+        add(APPLE, 3, Side::Sell, 10, 499),
+        state(APPLE, b'Q'),
+        cancel(APPLE, 3, 1),
+        add(MICRO, 4, Side::Buy, 10, 500),
+        add(MICRO, 5, Side::Sell, 10, 500),
+        state(APPLE, b'T'),
+        cancel(APPLE, 3, 1),
+    ]);
+    let stats = market.stats();
+    assert_eq!(stats.while_stopped, 3);
+    assert_eq!((stats.locked.count, stats.crossed.count), (1, 1));
 }
 
 #[test]
@@ -412,10 +475,16 @@ fn any_difference_in_the_books_changes_the_fingerprint() {
     for other in others {
         assert_ne!(other, original);
     }
+}
 
+#[test]
+fn the_order_in_which_orders_are_announced_does_not_change_the_fingerprint() {
     let mut swapped = sequence();
     swapped.swap(1, 2);
-    assert_ne!(market(&swapped).fingerprint(), original);
+    assert_eq!(
+        market(&swapped).fingerprint(),
+        market(&sequence()).fingerprint()
+    );
 }
 
 #[test]

@@ -60,9 +60,9 @@ The orders still waiting, for one stock:
 
 **Crossed.** The best bid is above the best ask. Someone offers to pay more than someone else is asking.
 
-While an exchange is matching orders, its own book should show neither, because those two orders would trade. It can happen when orders are collected without being matched, such as before an auction. Otherwise it points to a mistake in how we rebuilt the book.
+While an exchange is matching orders, its own book should show neither, because those two orders would trade. It can happen when orders are collected without being matched, such as before an auction or during a halt. Otherwise it points to a mistake in how we rebuilt the book.
 
-**Price level.** All the orders waiting at one price, in the order they arrived.
+**Price level.** All the orders waiting at one price, in the order the exchange accepted them.
 
 **Price-time priority.** The best price trades first. At the same price, whoever arrived first trades first. The first version of this project got this wrong.
 

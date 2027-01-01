@@ -162,12 +162,80 @@ fn exceptions_and_crossed_books_are_reported_without_failing() {
 
     assert_eq!(output.status.code(), Some(0), "{text}");
     for line in [
-        "priority   2 of 3 executions first in line (66.66%), first exception in AAPL at 04:00:00\n",
+        "priority   2 of 3 executions first in line (66.66%)\n",
+        "           0 more at a better price than the order showed\n",
+        "           1 others, first one in AAPL at 04:00:00\n",
         "locked     1 changes left the best bid equal to the best ask, first one in AAPL at 04:00:00\n",
         "crossed    1 changes left the best bid above the best ask, first one in AAPL at 04:00:00\n",
+        "stopped    0 changes left either while trading in the stock was stopped\n",
     ] {
         assert!(text.contains(line), "{text}");
     }
+}
+
+#[test]
+fn a_trade_at_a_better_price_than_shown_has_its_own_line() {
+    let better = about(
+        b'C',
+        36,
+        1,
+        &[
+            (11, &2_u64.to_be_bytes()),
+            (19, &1_u32.to_be_bytes()),
+            (31, b"Y"),
+            (32, &501_u32.to_be_bytes()),
+        ],
+    );
+    let day = [
+        add(1, 1, b'B', 100, 500),
+        add(1, 2, b'B', 100, 500),
+        execute(1, 1, 1),
+        better,
+    ];
+    let text = stdout(&replay(&save("better.gz", &gzip(&day))));
+    for line in [
+        "priority   1 of 2 executions first in line (50.00%)\n",
+        "           1 more at a better price than the order showed\n",
+        "           0 others\n",
+    ] {
+        assert!(text.contains(line), "{text}");
+    }
+}
+
+#[test]
+fn the_state_is_printed_at_the_start_of_each_hour() {
+    let order = |order, seconds: u64| {
+        let mut m = add(1, order, b'B', 100, 500);
+        m[5..11].copy_from_slice(&(seconds * 1_000_000_000).to_be_bytes()[2..]);
+        m
+    };
+    let run = |orders: &[Vec<u8>]| {
+        let output = replay(&save(&format!("hours-{}.gz", orders.len()), &gzip(orders)));
+        stdout(&output)
+    };
+    let day = [
+        order(1, 14_399),
+        order(2, 14_400),
+        order(3, 14_401),
+        order(4, 25_200),
+    ];
+    let text = run(&day);
+    let hours: Vec<&str> = text
+        .lines()
+        .filter(|line| line.starts_with("at "))
+        .collect();
+    let state = |orders| {
+        let text = run(orders);
+        let (_, state) = text.split_once("state      ").unwrap();
+        state.trim_end().to_owned()
+    };
+    assert_eq!(
+        hours,
+        [
+            format!("at 04:00   state {}", state(&day[..1])),
+            format!("at 07:00   state {}", state(&day[..3])),
+        ]
+    );
 }
 
 #[test]
