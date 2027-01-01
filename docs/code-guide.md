@@ -1,12 +1,18 @@
 # Code guide
 
-The code has no comments, so this guide explains how to read it. Start with `frame.rs`, then `itch.rs`, then the order book in `crates/book`, then the replay tool: `lib.rs` and `main.rs`. The [matching engine](#the-matching-engine) builds on the order book and can be read next. [The exchange](#the-exchange) joins the engine to the log and the network. The [market data service](#the-market-data-service) and the terminal come last.
+The code has no comments, so this guide explains how to read it. Start with `frame.rs`, then `itch.rs`, then the order book in `crates/book`, then the replay tool: `lib.rs` and `main.rs`. The [matching engine](#the-matching-engine) builds on the order book and can be read next. [The exchange](#the-exchange) joins the engine to the log and the network, and [the bots](#the-bots) trade on it. The [market data service](#the-market-data-service) and the terminal come last.
 
 ## How the pieces connect
 
 A **crate** is one unit of Rust code. A library crate has `lib.rs` and is used by other code. A binary crate has `main.rs` and can be run. The root `Cargo.toml` joins them into one **workspace**.
 
 ```
+bins/bots/src/                trading bots and the load test
+        | OUCH orders in, ITCH feed out
+bins/exchange/src/            the running exchange
+        | uses
+crates/engine, crates/sequencer, crates/protocol
+
 web/                          the terminal, in a browser
         | WebSocket
 bins/marketdata/src/          plays a file to each viewer
@@ -312,7 +318,7 @@ It prints how many messages it replayed, the state fingerprint, and where it lis
 | `--port N`, `--feed-port N` | Other ports. 0 picks a free one |
 | `--fingerprints` | Print the state's fingerprint after every message, for the tests |
 
-Nothing here sends orders yet. The bots come next. To start over, delete the log.
+[The bots](#the-bots) send it orders. To start over, delete the log.
 
 ### The config file
 
@@ -387,6 +393,126 @@ A client should send a heartbeat every second, as SoupBinTCP says. The server do
 
 Times come from the computer's clock. If it goes back, the log keeps the last time, and the engine is given the saved one.
 
+## The bots
+
+`bins/bots` holds two programs: `openbell-bots`, which makes a market, and `openbell-load`, which measures the exchange. Both are ordinary clients. They log in over SoupBinTCP, send OUCH and read the ITCH feed, and see nothing inside the exchange.
+
+### Running them
+
+One command builds both, makes passwords, and starts the exchange and the bots:
+
+```bash
+./scripts/market.sh
+```
+
+Stop it with Ctrl-C. Running it again on the same UTC day carries on from the log. It keeps its files in `target/market`, or in a folder given as the first argument. Words after the folder go to the bots, for example `--seconds 60` or `--report 5`.
+
+To kill and restart the exchange under running bots, start the two by hand, from the repository folder:
+
+```bash
+cargo run --release -p openbell-bots -- prepare --market bins/bots/market.json --config /tmp/exchange.json
+```
+
+```bash
+cargo run --release -p openbell-exchange -- --config /tmp/exchange.json --log /tmp/openbell.log
+```
+
+```bash
+cargo run --release -p openbell-bots -- run --market bins/bots/market.json --config /tmp/exchange.json
+```
+
+### Two config files
+
+| File | Holds | In git |
+|---|---|---|
+| [`market.json`](../bins/bots/market.json) | Five invented stocks, their starting prices, and each bot's role and play money | Yes |
+| `exchange.json` | The [exchange's config](#the-config-file), made from it by `prepare` with new random passwords | No |
+
+No password is written in the repository. The bots read the money and shares they start with from `exchange.json`, the same file the exchange deposited them from. `prepare` refuses to overwrite a file, because a log only opens with the setup it was started with.
+
+### The files
+
+| File | What it holds | Touches sockets or clocks |
+|---|---|---|
+| `portfolio.rs` | One bot's cash, shares, waiting orders and unanswered requests | No |
+| `view.rs` | The books and last prices, rebuilt from the feed | No |
+| `maker.rs`, `taker.rs` | The decisions | No |
+| `bot.rs` | A portfolio with one of the two strategies | No |
+| `health.rs` | What is counted while they run | No |
+| `rng.rs` | A small random number generator with a seed | No |
+| `config.rs` | The two config files, and the team of bots they describe | Files |
+| `connection.rs`, `follow.rs` | Logging in, reading, and logging in again | Yes |
+| `run.rs` | The loop that ties them together | Yes |
+
+**Read `Maker::step` and `Portfolio` first.** A strategy is given the view and its portfolio, and returns the requests to send. It never reads a clock: one call is one step, and `run.rs` makes ten calls a second. So the same seed and the same inputs give the same orders. With a real exchange the inputs arrive at slightly different moments each time, so two live runs differ.
+
+### How the bots decide
+
+**A maker**, on each step and for each stock, acts one time in three, so the three makers do not move together:
+
+1. It moves its fair price by up to 2 cents at random, then an eighth of the way to the last trade, then slightly toward the stock's starting price. It never goes more than 10% from that.
+2. It [leans](finance.md#how-our-bots-trade): 1 cent for every 500 shares above or below what it started with, up to 20 cents.
+3. It wants five bids and five asks, starting 2 cents from that middle and 2 cents apart, with more shares further out.
+4. An order within 1 cent of a wanted price is left alone, unless little of it remains. Others are replaced, missing ones entered and extra ones cancelled.
+
+**A taker** acts on each stock about one step in twelve. It buys or sells at random, leaning toward buying when it holds less than it started with. Most orders are 10 to 200 shares, some 500 to 1,500. Each is immediate-or-cancel, priced at the best offer or up to 3 cents past it.
+
+Prices come only from the feed. The exception is the starting price in `market.json`, which keeps a market of bots watching each other from wandering away.
+
+### Money and shares
+
+The exchange refuses an order the account cannot afford, and a bot should never cause that. `Portfolio` counts what every waiting and unanswered order could cost.
+
+**A replacement is the subtle case.** Say a bot has bid $100 for 50 shares and replaces it with a bid of $50 for 100 shares. Before the replacement arrives, 49 shares may fill at $100. The replacement is then for 51 shares at $50, and the total spent is more than either order alone. So `extra_cost` sets aside the worst case.
+
+### Replies, and connecting again
+
+Replies are the only way a bot learns what happened. Each changes the portfolio, and one that cannot be true, such as a fill of an unknown order, stops the program.
+
+A request stays in `unanswered` until its reply arrives. After a reconnect the bot:
+
+1. Logs in once asking for a message number far in the future. The answer says where the exchange's replies now end.
+2. Logs in again asking for the next message it needs, and reads up to that point.
+3. Sends the unanswered requests again, unchanged, with the same numbers.
+4. Decides nothing new until its replies and the feed have both caught up.
+
+The [engine ignores a number it has handled](stage-2-exchange.md#how-orders-come-in), so step 3 is safe whether or not the request arrived the first time. A restarted bot program starts from message 1 and rebuilds its cash, shares, orders and next number from its own replies.
+
+If the exchange ends before a message the bot has already received, its log was lost, and the bots stop. They also stop on a wrong password, or if the session has changed, as it does on a new trading day.
+
+### Threads
+
+Each connection has a thread that only reads. All of them send what they hear down one channel to one thread, which owns the bots, decides and writes. Nothing else touches a bot, so there are no locks in the decision code.
+
+### The load test
+
+```bash
+cargo build --release -p openbell-exchange -p openbell-bots
+```
+
+```bash
+./target/release/openbell-load --rates 1000,50000 --clients 2,32 --seconds 10
+```
+
+For each number of clients and each rate it starts a fresh exchange on free ports with a temporary log, sends new orders, prints one row and checks the result. [The results](benchmarks.md#the-exchange-under-load) are in the benchmarks page.
+
+| File | What it holds |
+|---|---|
+| `load/timing.rs` | The timetable, the delays and the percentiles |
+| `load/drive.rs` | The clients: one thread sends and one reads, for each |
+| `load/exchange.rs` | Starting and stopping the exchange program |
+| `load/check.rs` | Replaying the log and comparing it with what the clients heard |
+
+**The timetable is fixed before the run starts.** Order number `n` is due at a known moment, whatever the exchange is doing. A sender that is held up sends the late orders at once, and each delay is counted from when the order was due, not from when it left. Otherwise a stall would stop the sender too, and the orders that should have suffered it would never be measured.
+
+**The checks**, made from the log after the exchange is stopped:
+
+- The log has every order once, and each client received every reply the log produces.
+- Each account's cash and shares match what its replies add up to, and the totals match the deposits.
+- The feed received is the one the log produces, and the stage 1 replay rebuilds the engine's books from it.
+
+`check.rs` replays the log with the engine. It is the only part of the package that looks inside, and the bots do not use it.
+
 ## The tests
 
 | File | What it checks |
@@ -415,6 +541,11 @@ Times come from the computer's clock. If it goes back, the log keeps the last ti
 | `hostile.rs` | Bad bytes, silent, slow and flooding clients |
 | `failures.rs` | A disk that stalls, fails or refuses a write, and a clock that goes back |
 | `crash.rs` | The program killed under load, again and again |
+| `bins/bots/tests/suite/portfolio.rs`, `decisions.rs` | What a bot thinks it can spend, and what makers and takers do, without sockets |
+| `simulation.rs` in the same folder | The real bot code against the real engine in memory, with late replies: 30 minutes of steps, tight budgets, and the same seed twice |
+| `reconnect.rs` | A pretend exchange that hangs up, to see exactly what a bot sends when it returns |
+| `live.rs`, `load.rs` | Bots and the load test against the real program, including a kill and restart |
+| `bins/bots/tests/check.rs` | The load test's log check on a log written by hand |
 | `benches/` in `crates/book`, `bins/replay` and `crates/sequencer` | How long the book, the replay path and an append take. See [benchmarks](benchmarks.md) |
 
 The two benchmark files share a small random number generator, `benches/common/random.rs` in `crates/book`, so that every run builds the same input. `iter_custom` lets a benchmark time only the part it cares about and put the book back afterwards.

@@ -43,8 +43,8 @@ A test is added together with the code it covers, never as an empty placeholder.
 | **Fuzz** | Can hostile input break it? | `fuzz/` | Every decoder: ITCH, OUCH, SoupBinTCP and the frame reader | Every new decoder |
 | **Regression** | Did an old bug return? | Beside the related tests | Price priority, cancelled orders, partial fills, and the engine's [lessons](lessons-from-v1.md) | Every bug we fix, plus each remaining bug in [lessons-from-v1](lessons-from-v1.md) |
 | **Replay** | Same input, same result? | `tests/` in `bins/replay` and `crates/engine` | State hash and engine fingerprint, each with a value pinned | A full day, run locally |
-| **End-to-end** | Does an order travel through the whole system? | `tests/` in each program | A recorded file through the real service to a WebSocket client, and orders through the real exchange | The terminal on our exchange |
-| **Load** | How does it behave under heavy traffic? | `bins/bots`, `benches/` in each crate | [Order book and replay benchmarks](benchmarks.md) | Full load in stage 2 |
+| **End-to-end** | Does an order travel through the whole system? | `tests/` in each program | A recorded file through the real service to a WebSocket client, orders through the real exchange, and bots trading on it | The terminal on our exchange |
+| **Load** | How does it behave under heavy traffic? | `bins/bots`, `benches/` in each crate | [Order book and replay benchmarks](benchmarks.md), and [the exchange under load](benchmarks.md#the-exchange-under-load) | Linux in stage 4 |
 | **Crash and chaos** | Is anything lost when machines fail? | `crates/sim`, `tests/` | [The log](#crash-tests-for-the-log) and [the exchange](#crash-tests-for-the-exchange) | Stage 3 |
 
 ## Crash tests for the log
@@ -80,6 +80,12 @@ OPENBELL_CRASH_ROUNDS=1500 cargo test --release -p openbell-exchange --test suit
 ```
 
 Set `OPENBELL_CRASH_SEED` to reuse a seed. It repeats the orders, but not the exact moments of the kills.
+
+## Tests for the bots
+
+The tests that start the real exchange, in `bins/bots/tests/suite/live.rs` and `load.rs`, first ask `cargo` to build it, so that they also work when only this package is tested.
+
+Most of what matters is tested without a network. `simulation.rs` connects the bot code to the engine directly, delays replies and orders by random amounts, and fails if the engine ever refuses an order. It found that a cheaper, larger replacement could be refused, which is now a test in `portfolio.rs`.
 
 ## The matching engine
 

@@ -88,6 +88,22 @@ While an exchange is matching orders, its own book should show neither, because 
 
 **Most orders never trade.** In the first 386,783 messages of one real day there were 70,132 new orders, 60,048 deletions and only 186 trades against visible orders. That was before normal trading hours, but it shows where the work is: adding and removing orders.
 
+## How our bots trade
+
+**Quote.** A price someone is offering to trade at. To "quote both sides" is to keep a bid and an ask waiting at the same time.
+
+**Fair price.** What a trader believes a share is worth right now. Nobody knows the true value, so it is an estimate that moves as people trade.
+
+**Making a market.** A market maker puts a bid a little under its fair price and an ask a little over it. If one taker sells to it at 99.98 and another buys from it at 100.02, it has earned 4 cents a share. The gap pays for the risk of the next paragraph.
+
+**Inventory.** The shares a market maker is holding. It does not choose what it ends up with: if takers keep selling, it keeps buying. A large pile loses money if the price then falls.
+
+**Leaning.** A maker that holds too many shares moves both its prices down a little. Its ask becomes cheaper, so others buy from it, and its bid becomes less attractive, so it buys less. With too few shares it moves both up.
+
+**Taker.** A trader who wants to trade now and accepts the price on offer. Our takers send IOC orders, so nothing of theirs waits in the book. The makers' gain from the spread is the takers' cost.
+
+**Levels, and why several.** A maker usually offers at several prices on each side, more shares further from the middle. One large order then moves the price a few steps instead of finding nothing left.
+
 ## The trading day
 
 **Pre-market.** Trading before the official open. Our sample slice covers only this. Nasdaq takes orders from 4:00 in the morning.
