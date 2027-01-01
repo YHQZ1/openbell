@@ -437,3 +437,32 @@ fn orders_are_listed_by_stock_then_bids_then_asks() {
         Some(&(MICRO, 30, Side::Sell, 2_000_200, 300))
     );
 }
+
+#[test]
+fn stocks_are_listed_by_number_across_the_whole_range_however_they_arrive() {
+    let market = market(&[
+        add(u16::MAX, 1, Side::Buy, 10, 500),
+        at(
+            900,
+            0,
+            Body::StockDirectory {
+                symbol: Symbol(*b"MIDDLE  "),
+                round_lot: 100,
+            },
+        ),
+        add(900, 2, Side::Sell, 20, 600),
+        add(0, 3, Side::Buy, 30, 700),
+    ]);
+
+    assert_eq!(
+        waiting(&market),
+        vec![
+            (0, 3, Side::Buy, 700, 30),
+            (900, 2, Side::Sell, 600, 20),
+            (u16::MAX, 1, Side::Buy, 500, 10),
+        ]
+    );
+    assert_eq!(market.symbol(900), Some(Symbol(*b"MIDDLE  ")));
+    assert_eq!(market.symbol(0), None);
+    assert_eq!(market.symbol(901), None);
+}

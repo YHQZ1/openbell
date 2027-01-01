@@ -70,7 +70,7 @@ struct Stock {
 
 #[derive(Debug, Default)]
 pub struct Market {
-    stocks: BTreeMap<u16, Stock>,
+    stocks: Vec<Stock>,
     stats: Stats,
 }
 
@@ -82,7 +82,7 @@ impl Market {
         };
         match message.body {
             Body::StockDirectory { symbol, .. } => {
-                self.stocks.entry(place.locate).or_default().symbol = Some(symbol);
+                stock_at(&mut self.stocks, place.locate).symbol = Some(symbol);
             }
             Body::AddOrder {
                 order,
@@ -129,16 +129,18 @@ impl Market {
 
     #[must_use]
     pub fn symbol(&self, locate: u16) -> Option<Symbol> {
-        self.stocks.get(&locate)?.symbol
+        self.stocks.get(usize::from(locate))?.symbol
     }
 
     pub fn orders(&self) -> impl Iterator<Item = (u16, Order)> {
-        self.stocks.iter().flat_map(|(&locate, stock)| {
-            [Side::Buy, Side::Sell]
-                .into_iter()
-                .flat_map(|side| stock.book.orders(side))
-                .map(move |order| (locate, order))
-        })
+        (0..=u16::MAX)
+            .zip(&self.stocks)
+            .flat_map(|(locate, stock)| {
+                [Side::Buy, Side::Sell]
+                    .into_iter()
+                    .flat_map(|side| stock.book.orders(side))
+                    .map(move |order| (locate, order))
+            })
     }
 
     #[must_use]
@@ -164,12 +166,15 @@ impl Market {
     }
 
     fn execute(&mut self, place: Place, order: u64, shares: u32) {
-        let first_in_line = self.stocks.get(&place.locate).is_some_and(|stock| {
-            [Side::Buy, Side::Sell]
-                .into_iter()
-                .filter_map(|side| stock.book.first(side))
-                .any(|first| first.id == order)
-        });
+        let first_in_line = self
+            .stocks
+            .get(usize::from(place.locate))
+            .is_some_and(|stock| {
+                [Side::Buy, Side::Sell]
+                    .into_iter()
+                    .filter_map(|side| stock.book.first(side))
+                    .any(|first| first.id == order)
+            });
         if self.change(place, |book| book.reduce(order, shares)) {
             self.stats.executions += 1;
             if !first_in_line {
@@ -183,7 +188,7 @@ impl Market {
         place: Place,
         action: impl FnOnce(&mut Book) -> Result<(), BookError>,
     ) -> bool {
-        let book = &mut self.stocks.entry(place.locate).or_default().book;
+        let book = &mut stock_at(&mut self.stocks, place.locate).book;
         if let Err(error) = action(book) {
             self.stats
                 .refused
@@ -206,4 +211,12 @@ impl Market {
         }
         true
     }
+}
+
+fn stock_at(stocks: &mut Vec<Stock>, locate: u16) -> &mut Stock {
+    let index = usize::from(locate);
+    if index >= stocks.len() {
+        stocks.resize_with(index + 1, Stock::default);
+    }
+    &mut stocks[index]
 }

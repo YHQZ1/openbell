@@ -116,7 +116,7 @@ To delete the middle one, look up its position, then point 0 and 2 at each other
 
 `bins/replay/src/lib.rs` is a library so that tests can feed it messages without a file. `Market` owns one book per stock and `apply` takes one parsed message. What each check means is in the [design](stage-1-replay.md#replay-checks-first-version).
 
-**Stocks are in a `BTreeMap` keyed by `locate`.** It iterates in key order, so the state hash does not depend on how a `HashMap` happens to be arranged.
+**Stocks are in a `Vec`, and `locate` is the position.** Finding a stock is then one step, and walking the list visits stocks in `locate` order, so the state hash does not depend on how a `HashMap` happens to be arranged. The list grows to the highest `locate` seen, and a number never used holds an empty book, which adds nothing to the hash.
 
 **Every book change goes through `change`.** It takes the action as a closure, a small function passed as a value. One place then counts refusals and compares the best prices.
 

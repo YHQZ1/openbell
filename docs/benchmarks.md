@@ -1,6 +1,6 @@
 # Benchmarks
 
-How fast the [order book](code-guide.md#the-order-book) and the replay path are, and where the time goes. Measured on 1 January 2027. Nothing here has been optimised.
+How fast the [order book](code-guide.md#the-order-book) and the replay path are, and where the time goes. Measured on 1 January 2027. One change has been made because of these figures: [stocks are kept in a list](#stocks-in-a-list-instead-of-a-tree).
 
 ## Running them
 
@@ -82,10 +82,12 @@ Each figure is the middle one of three full runs. The range shows the lowest and
 
 | Benchmark | Milliseconds | Range | Nanoseconds per message | Million messages a second |
 |---|---|---|---|---|
-| `mix/parse` | 1.43 | 1.43 to 1.43 | 10 | 105 |
-| `mix/book` | 9.19 | 9.16 to 9.21 | 61 | 16.3 |
-| `mix/market` | 13.79 | 13.75 to 13.94 | 92 | 10.9 |
-| `mix/frames_parse_market` | 14.93 | 14.89 to 14.94 | 100 | 10.0 |
+| `mix/parse` | 1.43 | 1.43 to 1.44 | 10 | 105 |
+| `mix/book` | 9.19 | 9.12 to 9.23 | 61 | 16.3 |
+| `mix/market` | 9.82 | 9.75 to 10.48 | 66 | 15.2 |
+| `mix/frames_parse_market` | 11.44 | 11.28 to 12.79 | 76 | 13.1 |
+
+These figures are from after the stocks moved into a list. The [one book](#one-book-nanoseconds-per-action) table was not rerun, because that code did not change.
 
 An earlier set of three runs, on battery at 9% charge and with more load, was slower and varied much more. For example, `mix/market` took 15.7 ms and a large reduce 303 ns.
 
@@ -95,13 +97,13 @@ An earlier set of three runs, on battery at 9% charge and with more load, was sl
 cargo run --release -p openbell-replay -- data/07302019-slice.gz
 ```
 
-Over 15 runs, the time it reports for 386,783 messages was 40.2 ms in the middle, 39.8 at best and 66.1 at worst. That is about 9.6 million messages a second, including decompression and book updates. The slice exists only on the owner's machine.
+Over 15 runs, the time it reports for 386,783 messages was 36.5 ms in the middle, 36.3 at best and 37.6 at worst. That is about 10.6 million messages a second, including decompression and book updates. The slice exists only on the owner's machine.
 
 ## Where the time goes
 
 ### Measured
 
-**On the real slice.** A temporary program read the slice 30 times for each row, doing one more step each time:
+**On the real slice.** A temporary program read the slice 30 times for each row, doing one more step each time. This was measured before the stocks moved into a list, so the last step now costs less:
 
 | Steps | Middle time | Added by the last step |
 |---|---|---|
@@ -114,12 +116,12 @@ Over 15 runs, the time it reports for 386,783 messages was 40.2 ms in the middle
 
 | Function | Share |
 |---|---|
-| `Market::apply` | 32% |
-| `Book::delete` | 25% |
-| `Book::add` | 15% |
-| `memmove` (copying memory) | 11% |
-| `itch::parse` | 4% |
-| Everything else | 13% |
+| `Book::delete` | 35% |
+| `Book::add` | 21% |
+| `memmove` (copying memory) | 14% |
+| `Market::apply`, with finding the stock | 8% |
+| `itch::parse` | 7% |
+| Everything else | 15% |
 
 To repeat it, start the benchmark, then run `sample` on its process:
 
@@ -141,11 +143,11 @@ These fit the numbers but were not measured directly, except where an [experimen
 - **Queue length does not drive delete cost.** The large queue is 100 times longer, and a delete costs at most twice as much. Searching or shifting the queue would cost far more.
 - **The large book is slower mainly because its data does not fit in the processor's cache.** Reduce and replace pick orders all over the book, so most of them are fetched from main memory.
 - **Delete from the back looks cheapest because it deletes the same 64 orders every time**, so they stay in the cache. It does not show that position in the queue matters.
-- **Much of `Market::apply` is finding the stock** in a `BTreeMap`, which the second experiment supports.
+- **Finding the stock used to be much of `Market::apply`.** With the stocks in a `BTreeMap` it had 32% of samples, and with a list it has 8%.
 
 ## Experiments
 
-Each was a temporary change in a copy of the code, measured against an unchanged copy in the same session, then thrown away. **None of them is in the code.** Large-book figures varied by up to 25% between these runs, so treat small differences there as noise. The mix varied by 6% or less.
+Each was a temporary change in a copy of the code, measured against an unchanged copy in the same session, then thrown away. **Only the list of stocks was later made in the code.** Large-book figures varied by up to 25% between these runs, so treat small differences there as noise. The mix varied by 6% or less.
 
 ### A faster hasher for finding orders
 
@@ -167,13 +169,15 @@ The default hasher is built to resist input chosen to make lookups slow. `rustc-
 
 ### Stocks in a list instead of a tree
 
-`Market` keeps its stocks in a `BTreeMap` keyed by `locate`. The change was a `Vec` indexed by `locate`, which still visits stocks in `locate` order.
+`Market` kept its stocks in a `BTreeMap` keyed by `locate`. The change was a `Vec` indexed by `locate`, which still visits stocks in `locate` order.
 
-| Benchmark (middle of three) | Now | `Vec` |
+| Benchmark (middle of three) | Tree | `Vec` |
 |---|---|---|
 | `mix/market` | 13.74 ms | 9.75 ms |
 | `mix/frames_parse_market` | 15.01 ms | 11.22 ms |
 | Replay tool on the slice (middle of 15) | 40.1 ms | 36.4 ms |
+
+**Now in the code.** In one session before and after the real change, `mix/market` went from 13.78 to 9.82 ms, `mix/frames_parse_market` from 14.86 to 11.44 ms, and the replay tool on the slice from 40.1 to 36.5 ms. The replay tool's output was otherwise the same, including the state hash. The hasher experiment above was run with the tree.
 
 Every changed copy in these two experiments gave the same state hash on the real slice, `a1b139e64e762e7a`. The two were not tried together.
 
