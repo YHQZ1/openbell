@@ -24,6 +24,10 @@ pub enum Command {
     OpenAccount {
         account: Account,
     },
+    Join {
+        account: Account,
+        amount: u64,
+    },
     DepositCash {
         account: Account,
         amount: u64,
@@ -70,6 +74,7 @@ pub enum Command {
 const ADD_STOCK: u8 = b'S';
 const OPEN_ACCOUNT: u8 = b'A';
 const DEPOSIT_CASH: u8 = b'C';
+const JOIN: u8 = b'N';
 const DEPOSIT_SHARES: u8 = b'H';
 const OPEN_MARKET: u8 = b'O';
 const CLOSE_MARKET: u8 = b'Z';
@@ -115,6 +120,11 @@ impl Command {
             Self::OpenAccount { account } => {
                 out.push(OPEN_ACCOUNT);
                 out.extend(account.0.to_be_bytes());
+            }
+            Self::Join { account, amount } => {
+                out.push(JOIN);
+                out.extend(account.0.to_be_bytes());
+                out.extend(amount.to_be_bytes());
             }
             Self::DepositCash { account, amount } => {
                 out.push(DEPOSIT_CASH);
@@ -204,6 +214,10 @@ impl Command {
             },
             OPEN_ACCOUNT => Self::OpenAccount {
                 account: input.account()?,
+            },
+            JOIN => Self::Join {
+                account: input.account()?,
+                amount: input.u64()?,
             },
             DEPOSIT_CASH => Self::DepositCash {
                 account: input.account()?,

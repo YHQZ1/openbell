@@ -21,6 +21,7 @@ pub(crate) struct Order {
 
 #[derive(Default)]
 struct Owner {
+    joined: bool,
     cash: u64,
     shares: BTreeMap<usize, u64>,
     last_request: u32,
@@ -74,6 +75,21 @@ impl Reference {
                     free.insert(Owner::default());
                 } else {
                     self.refuse_setup(command, SetupError::AccountExists);
+                }
+            }
+            Command::Join { account, amount } => {
+                let total: u128 = self.owners.values().map(|o| u128::from(o.cash)).sum();
+                if self.owners.contains_key(&account) {
+                    self.refuse_setup(command, SetupError::AccountExists);
+                } else if total + u128::from(amount) > u128::from(u64::MAX) {
+                    self.refuse_setup(command, SetupError::TooMuch);
+                } else {
+                    let owner = Owner {
+                        joined: true,
+                        cash: amount,
+                        ..Owner::default()
+                    };
+                    self.owners.insert(account, owner);
                 }
             }
             Command::DepositCash { account, amount } => {
@@ -292,6 +308,30 @@ impl Reference {
             .map(|o| needed(o.side, o.open, o.price))
             .sum();
         Holding { total, set_aside }
+    }
+
+    pub(crate) fn joined(&self, account: Account) -> bool {
+        self.owners.get(&account).is_some_and(|owner| owner.joined)
+    }
+
+    pub(crate) fn carry_over(&self) -> Vec<Command> {
+        let mut commands = Vec::new();
+        for (&account, owner) in self.owners.iter().filter(|(_, owner)| owner.joined) {
+            commands.push(Command::Join {
+                account,
+                amount: owner.cash,
+            });
+            for (&stock, &shares) in &owner.shares {
+                if shares > 0 {
+                    commands.push(Command::DepositShares {
+                        account,
+                        symbol: self.stocks[stock],
+                        shares,
+                    });
+                }
+            }
+        }
+        commands
     }
 
     pub(crate) fn has_account(&self, account: Account) -> bool {

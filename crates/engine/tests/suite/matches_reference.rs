@@ -12,7 +12,15 @@ use proptest::test_runner::TestRunner;
 use crate::generator::{Step, steps};
 use crate::reference::Reference;
 
-const ACCOUNTS: [Account; 5] = [Account(1), Account(2), Account(3), Account(4), Account(9)];
+const ACCOUNTS: [Account; 7] = [
+    Account(1),
+    Account(2),
+    Account(3),
+    Account(4),
+    Account(5),
+    Account(6),
+    Account(9),
+];
 const SIDES: [Side; 2] = [Side::Buy, Side::Sell];
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -54,6 +62,14 @@ impl Day {
         self.check_balances();
         self.check_books();
         self.check_lives();
+        self.check_carried_over();
+    }
+
+    fn check_carried_over(&self) {
+        for account in ACCOUNTS {
+            assert_eq!(self.engine.joined(account), self.reference.joined(account));
+        }
+        assert_eq!(self.engine.carry_over(), self.reference.carry_over());
     }
 
     fn replay(&mut self, command: &Command, events: &[Event]) {
@@ -74,7 +90,9 @@ impl Day {
             return;
         }
         match *command {
-            Command::DepositCash { amount, .. } => self.cash_deposited += u128::from(amount),
+            Command::Join { amount, .. } | Command::DepositCash { amount, .. } => {
+                self.cash_deposited += u128::from(amount);
+            }
             Command::DepositShares { symbol, shares, .. } => {
                 let stock = self.reference.stocks().iter().position(|&s| s == symbol);
                 self.shares_deposited[stock.expect("a known stock")] += u128::from(shares);
@@ -297,6 +315,8 @@ impl Day {
                 self.see("cancel to no smaller size");
             }
             Command::CloseMarket if events.len() > 1 => self.see("close with orders waiting"),
+            Command::Join { .. } if events.is_empty() => self.see("joined"),
+            Command::Join { .. } => self.see("join refused"),
             _ => {}
         }
         let mut fills = 0;
@@ -373,7 +393,12 @@ impl Day {
                         RejectReason::Unsupported(_) => self.see("refused as unsupported"),
                     }
                 }
-                ReplyBody::Accepted { .. } => self.see("accepted"),
+                ReplyBody::Accepted { .. } => {
+                    self.see("accepted");
+                    if self.reference.joined(reply.account) {
+                        self.see("order by someone who joined");
+                    }
+                }
             }
         }
         if fills > 1 {
@@ -386,7 +411,7 @@ impl Day {
     }
 }
 
-const CASES: [&str; 30] = [
+const CASES: [&str; 33] = [
     "accepted",
     "replaced",
     "resent order ignored",
@@ -417,6 +442,9 @@ const CASES: [&str; 30] = [
     "refused as unsupported",
     "close with orders waiting",
     "deposit refused as too much",
+    "joined",
+    "join refused",
+    "order by someone who joined",
 ];
 
 proptest! {

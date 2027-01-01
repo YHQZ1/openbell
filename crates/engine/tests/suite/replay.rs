@@ -1,4 +1,4 @@
-use openbell_engine::{Command, Engine, RULES_VERSION};
+use openbell_engine::{Account, Command, Engine, RULES_VERSION};
 use openbell_protocol::itch::Side;
 
 use crate::common::{AAA, ASHA, BEN, CHEN, buy, cancel, client, dollars, replace, run, sell};
@@ -100,4 +100,28 @@ fn events_are_added_to_what_the_caller_already_has() {
         .collect();
     assert_eq!(events.len(), separate.len());
     assert!(engine.book(1).unwrap().orders(Side::Buy).next().is_none());
+}
+
+#[test]
+fn the_fingerprint_knows_who_joined() {
+    let account = Account(1_000);
+    let mut joined = Engine::default();
+    run(
+        &mut joined,
+        Command::Join {
+            account,
+            amount: dollars(5),
+        },
+    );
+    let mut opened = Engine::default();
+    run(&mut opened, Command::OpenAccount { account });
+    run(
+        &mut opened,
+        Command::DepositCash {
+            account,
+            amount: dollars(5),
+        },
+    );
+    assert_eq!(joined.cash(account), opened.cash(account));
+    assert_ne!(joined.fingerprint(), opened.fingerprint());
 }

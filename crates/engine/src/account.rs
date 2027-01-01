@@ -49,6 +49,7 @@ impl Holding {
 
 #[derive(Debug, Default)]
 pub(crate) struct AccountState {
+    pub(crate) joined: bool,
     pub(crate) cash: Holding,
     pub(crate) shares: BTreeMap<u16, Holding>,
     pub(crate) last_request: u32,
