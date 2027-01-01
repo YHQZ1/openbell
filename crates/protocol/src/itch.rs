@@ -1,5 +1,7 @@
 use std::fmt;
 
+use crate::bytes::{bytes, u16_at, u32_at, u64_at};
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Price(pub u32);
 
@@ -28,6 +30,15 @@ impl fmt::Debug for Symbol {
 pub enum Side {
     Buy,
     Sell,
+}
+
+impl Side {
+    pub(crate) const fn code(self) -> u8 {
+        match self {
+            Self::Buy => b'B',
+            Self::Sell => b'S',
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -250,20 +261,132 @@ pub fn parse(msg: &[u8]) -> Result<Message, ParseError> {
     })
 }
 
-fn bytes<const N: usize>(msg: &[u8], at: usize) -> [u8; N] {
-    let mut out = [0; N];
-    out.copy_from_slice(&msg[at..at + N]);
-    out
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EncodeError {
+    NotPublished,
+    TimestampTooLarge,
+    UnprintableWithoutPrice,
 }
 
-fn u16_at(msg: &[u8], at: usize) -> u16 {
-    u16::from_be_bytes(bytes(msg, at))
+impl fmt::Display for EncodeError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::NotPublished => "this message is read but never published",
+            Self::TimestampTooLarge => "timestamp does not fit in 6 bytes",
+            Self::UnprintableWithoutPrice => "an unprintable execution needs a price",
+        })
+    }
 }
 
-fn u32_at(msg: &[u8], at: usize) -> u32 {
-    u32::from_be_bytes(bytes(msg, at))
-}
+impl std::error::Error for EncodeError {}
 
-fn u64_at(msg: &[u8], at: usize) -> u64 {
-    u64::from_be_bytes(bytes(msg, at))
+const NOT_AVAILABLE: u8 = b' ';
+const NO: u8 = b'N';
+const COMMON_STOCK: u8 = b'C';
+const NO_SUB_TYPE: &[u8; 2] = b"Z ";
+const PRODUCTION: u8 = b'P';
+const NO_REASON: &[u8; 4] = b"    ";
+
+impl Message {
+    pub fn encode(&self, out: &mut Vec<u8>) -> Result<(), EncodeError> {
+        if self.timestamp >= 1 << 48 {
+            return Err(EncodeError::TimestampTooLarge);
+        }
+        let kind = match self.body {
+            Body::SystemEvent { .. } => b'S',
+            Body::StockDirectory { .. } => b'R',
+            Body::TradingAction { .. } => b'H',
+            Body::AddOrder { firm: None, .. } => b'A',
+            Body::AddOrder { firm: Some(_), .. } => b'F',
+            Body::OrderExecuted {
+                price: None,
+                printable: true,
+                ..
+            } => b'E',
+            Body::OrderExecuted { price: None, .. } => {
+                return Err(EncodeError::UnprintableWithoutPrice);
+            }
+            Body::OrderExecuted { price: Some(_), .. } => b'C',
+            Body::OrderCancelled { .. } => b'X',
+            Body::OrderDeleted { .. } => b'D',
+            Body::OrderReplaced { .. } => b'U',
+            Body::HiddenTrade { .. } | Body::Other { .. } => {
+                return Err(EncodeError::NotPublished);
+            }
+        };
+
+        out.push(kind);
+        out.extend_from_slice(&self.locate.to_be_bytes());
+        out.extend_from_slice(&self.tracking.to_be_bytes());
+        out.extend_from_slice(&self.timestamp.to_be_bytes()[2..]);
+
+        match self.body {
+            Body::SystemEvent { code } => out.push(code),
+            Body::StockDirectory { symbol, round_lot } => {
+                out.extend_from_slice(&symbol.0);
+                out.extend_from_slice(&[NOT_AVAILABLE, NOT_AVAILABLE]);
+                out.extend_from_slice(&round_lot.to_be_bytes());
+                out.extend_from_slice(&[NO, COMMON_STOCK]);
+                out.extend_from_slice(NO_SUB_TYPE);
+                out.extend_from_slice(&[PRODUCTION, NO, NO, NOT_AVAILABLE, NO]);
+                out.extend_from_slice(&0u32.to_be_bytes());
+                out.push(NO);
+            }
+            Body::TradingAction { symbol, state } => {
+                out.extend_from_slice(&symbol.0);
+                out.extend_from_slice(&[state, NOT_AVAILABLE]);
+                out.extend_from_slice(NO_REASON);
+            }
+            Body::AddOrder {
+                order,
+                side,
+                shares,
+                symbol,
+                price,
+                firm,
+            } => {
+                out.extend_from_slice(&order.to_be_bytes());
+                out.push(side.code());
+                out.extend_from_slice(&shares.to_be_bytes());
+                out.extend_from_slice(&symbol.0);
+                out.extend_from_slice(&price.0.to_be_bytes());
+                if let Some(firm) = firm {
+                    out.extend_from_slice(&firm);
+                }
+            }
+            Body::OrderExecuted {
+                order,
+                shares,
+                match_number,
+                price,
+                printable,
+            } => {
+                out.extend_from_slice(&order.to_be_bytes());
+                out.extend_from_slice(&shares.to_be_bytes());
+                out.extend_from_slice(&match_number.to_be_bytes());
+                if let Some(price) = price {
+                    out.push(if printable { b'Y' } else { NO });
+                    out.extend_from_slice(&price.0.to_be_bytes());
+                }
+            }
+            Body::OrderCancelled { order, shares } => {
+                out.extend_from_slice(&order.to_be_bytes());
+                out.extend_from_slice(&shares.to_be_bytes());
+            }
+            Body::OrderDeleted { order } => out.extend_from_slice(&order.to_be_bytes()),
+            Body::OrderReplaced {
+                old,
+                new,
+                shares,
+                price,
+            } => {
+                out.extend_from_slice(&old.to_be_bytes());
+                out.extend_from_slice(&new.to_be_bytes());
+                out.extend_from_slice(&shares.to_be_bytes());
+                out.extend_from_slice(&price.0.to_be_bytes());
+            }
+            Body::HiddenTrade { .. } | Body::Other { .. } => {}
+        }
+        Ok(())
+    }
 }

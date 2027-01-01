@@ -95,6 +95,17 @@ Three crates that do not know about each other, joined by one program, `bins/exc
 
 `Refuse` is for a readable order that asks for something we do not support, such as a hidden order. The gateway notices it, and the engine uses up the number and sends the rejection, so the refusal is logged and numbered like any other.
 
+The gateway turns what `crates/protocol` decodes into commands like this:
+
+| Decoded | Sent to the engine |
+|---|---|
+| A supported request | The matching command |
+| An unsupported new order or replace | `Refuse`. An unsupported replace is refused even if its original is no longer live |
+| A cancel with options | Nothing. OUCH has no way to reject a cancel |
+| Bytes that are not OUCH | Nothing, and the connection is closed |
+
+When an invalid replace cancels the original, the reason given is "user requested".
+
 **Events.**
 
 - **Reply** to one account: accepted, replaced, cancelled with a reason, cancelled to prevent a self-trade, executed, or rejected with a reason.

@@ -23,7 +23,7 @@ Last updated: 1 January 2027
 ## Stage 2
 
 - [x] Design, approved by the owner
-- [ ] OUCH, SoupBinTCP and writing ITCH
+- [x] OUCH, SoupBinTCP and writing ITCH
 - [ ] Matching engine
 - [ ] Log
 - [ ] One program, with restart and crash tests
@@ -60,3 +60,5 @@ Last updated: 1 January 2027
 **1 January 2027.** The terminal now plays a recorded file through `bins/marketdata`. On the 30 July 2019 slice, the trades, volume and final book of the four most traded stocks matched a separate Python version exactly. Review planted 23 bugs and five got past the tests. One was a check that did nothing, now removed, and new tests catch the other four. The slice ends at 04:07, so a busy market has not been tried.
 
 **1 January 2027.** Added [coverage reports](testing.md#coverage). The first one showed that no test pressed a key, clicked a button or drew a chart in the terminal. New tests do, which took its line coverage from 69% to 92%, and they caught all 12 bugs planted to test them.
+
+**1 January 2027.** `crates/protocol` now reads and writes OUCH 5.0 and SoupBinTCP 3.00, and writes ITCH. Review checked the reply layouts against the spec and planted 19 bugs, all caught. Nothing outside this project has talked to it yet, so a misreading of the spec that the tests share would not show.

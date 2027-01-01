@@ -31,8 +31,13 @@ frame() {
   message "$1" "$2"
 }
 
+targets=(parse frames ouch_inbound ouch_outbound soup)
+
 seeds=target/seeds
-mkdir -p "$seeds/parse" "$seeds/frames" corpus/parse corpus/frames target/logs
+for target in "${targets[@]}"; do
+  mkdir -p "$seeds/$target" "corpus/$target"
+done
+mkdir -p target/logs
 
 stream="$seeds/frames/whole"
 printf '\203' >"$stream"
@@ -46,7 +51,27 @@ done
 { printf '\0' && frame D 19 && printf '\0'; } >"$seeds/frames/cut-in-length"
 { printf '\1' && frame D 19 && printf '\0\044A'; } >"$seeds/frames/cut-in-frame"
 
-targets=(parse frames)
+alpha() { head -c "$1" /dev/zero | tr '\0' ' '; }
+
+ouch="$seeds/ouch_inbound"
+{ printf 'O' && zeros 4 && printf 'B' && zeros 20 && printf '0YPNN' && alpha 14 && zeros 2; } >"$ouch/enter"
+{ printf 'U' && zeros 20 && printf '0YN' && alpha 14 && zeros 2; } >"$ouch/replace"
+{ printf 'X' && zeros 10; } >"$ouch/cancel"
+{ printf 'X' && zeros 9 && printf '\3\2\34\1'; } >"$ouch/cancel-with-option"
+
+ouch="$seeds/ouch_outbound"
+{ printf 'S' && zeros 8 && printf 'S'; } >"$ouch/system"
+{ printf 'A' && zeros 12 && printf 'B' && zeros 20 && printf '0Y' && zeros 8 && printf 'ONNL' && alpha 14 && zeros 2; } >"$ouch/accepted"
+{ printf 'U' && zeros 16 && printf 'B' && zeros 20 && printf '0Y' && zeros 8 && printf 'ONNL' && alpha 14 && zeros 2; } >"$ouch/replaced"
+{ printf 'C' && zeros 16 && printf 'U'; } >"$ouch/canceled"
+{ printf 'D' && zeros 16 && printf 'Q' && zeros 12 && printf 'AO'; } >"$ouch/aiq-canceled"
+{ printf 'E' && zeros 24 && printf 'A' && zeros 10; } >"$ouch/executed"
+{ printf 'J' && zeros 12 && printf '\0\17' && alpha 14; } >"$ouch/rejected"
+
+soup="$seeds/soup"
+{ printf '\7\1\2\3' && printf '\0\57Luser  password  ' && alpha 29 && printf '1\0\1R\0\1O'; } >"$soup/client"
+{ printf '\7\1\2\3' && printf '\0\37A' && alpha 29 && printf '1\0\2JA\0\3Shi\0\1H\0\1Z\0\3+hi'; } >"$soup/server"
+
 cargo fuzz build --fuzz-dir .
 
 pids=()

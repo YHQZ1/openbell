@@ -19,7 +19,9 @@ crates/book/src/lib.rs        the order book for one stock
         | uses
 crates/protocol/src/
         frame.rs              cuts the file into messages
-        itch.rs               turns each message into a Rust type
+        itch.rs               turns each message into a Rust type, and back
+        ouch.rs               orders going in and replies coming out
+        soup.rs               login, heartbeats and packet boundaries
 ```
 
 ## frame.rs: cutting the file into messages
@@ -75,6 +77,46 @@ Step 2 is why step 3 is safe: once the length is right, every position is in ran
 | `OrderCancelled.shares` | Shares removed, not shares left |
 | `HiddenTrade` | Does not change the visible book |
 | `Other` | A valid type that we count but do not decode yet |
+
+**`Message::encode` is `parse` backwards**, for the messages our exchange publishes. `Body` does not keep every field the spec has, so encoding fills the rest with fixed values, named at the bottom of the file. A stock is announced as an ordinary common stock that takes orders of any size. It refuses `HiddenTrade` and `Other`, which we only read.
+
+`bytes.rs` holds the helpers that read a number at a fixed position. `itch.rs` and `ouch.rs` share them.
+
+## ouch.rs: orders in, replies out
+
+`Inbound` is what a program sends: enter, replace or cancel. `Outbound` is what it hears back. Both are read and written, because our bots are clients too. As in `parse`, the type and length are checked first, so every fixed position is in range.
+
+**Reading an order has three outcomes,** and the difference matters:
+
+| Result | Meaning | What the gateway can do |
+|---|---|---|
+| `Ok(Decoded::Supported)` | A request we can carry out | Pass it on |
+| `Ok(Decoded::Unsupported)` | A real order asking for something we do not do | Send the engine a refusal with the same request number and client order id |
+| `Err` | Not an OUCH message | Nothing can be answered |
+
+Unsupported means: hidden or attributable display, sell short, a cross, an intermarket sweep, a time in force other than day or immediate-or-cancel, and any option. Every field is checked before this is decided, so a message that is both unsupported and broken is an `Err`.
+
+**The appendage** is the optional tail of a message: a total length, then options, each with its own length, a tag and a value. We check that the lengths add up and then **refuse every option**, including ones that would change nothing. Ignoring one such as a minimum quantity would trade differently from what was asked, and one rule is easier to check than a list of exceptions. A cancel has no rejection message, so a cancel with an option is reported as `UnsupportedCancel`, and the gateway decides what to do with it.
+
+**Rules about size, price and stock are not checked here.** A size of zero decodes, and the engine rejects it, so that the refusal is numbered and saved.
+
+**Fields we do not keep** are written as: capacity `O` (other), display `Y`, no sweep, no cross. In a self-match cancel, the liquidity flag is `A` and the strategy `O` (cancel the oldest).
+
+## soup.rs: packets on a connection
+
+A TCP connection is a stream of bytes with no boundaries. SoupBinTCP puts a length in front of each packet.
+
+**`PacketReader` does no reading of its own.** The caller hands it whatever bytes have arrived, and calls `read` until it returns `None`:
+
+```rust
+while let Some(packet) = reader.read(&mut input)? { ... }
+```
+
+`input` is a `&mut &[u8]`: the reader moves the caller's slice forward past what it has taken. It takes no more than one packet needs, so its buffer is allocated once, at the limit given to `new`. A longer length, or zero, is an error as soon as those two bytes arrive, and the reader stays failed. The connection should then be closed.
+
+**A packet is then decoded** as a `ClientPacket` or a `ServerPacket`, depending on which side you are. Both borrow from the packet, so nothing is copied.
+
+**Padding.** Username and password are padded on the right, and the session name and sequence number on the left. The spec does not say which side the client's requested session and number use, so we write them on the left, as the server does, and accept either. The spec makes username and password case-insensitive, and comparing them that way is left to the gateway.
 
 ## The order book
 
@@ -178,7 +220,8 @@ The screen only knows the `MarketSource` interface in [types.ts](../web/src/mark
 | File | What it checks |
 |---|---|
 | `frame.rs`, at the bottom | Clean endings and cut-off files |
-| `crates/protocol/tests/itch.rs` | Each decoded type against bytes built from the spec, plus random input |
+| `crates/protocol/tests/itch.rs` | Each decoded and encoded type against bytes built from the spec, plus random input |
+| `crates/protocol/tests/ouch.rs`, `soup.rs` | Every field at its position in the spec, the three outcomes, login padding, packets cut anywhere, and random input |
 | `lib.rs` in `crates/book`, at the bottom | Freed positions are reused |
 | `crates/book/tests/book.rs` | Each book action, each refusal, and the old bugs from [lessons](lessons-from-v1.md) |
 | `crates/book/tests/matches_slow_book.rs` | Random actions give the same result as a slow book that keeps a plain list |

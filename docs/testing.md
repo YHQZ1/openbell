@@ -40,7 +40,7 @@ A test is added together with the code it covers, never as an empty placeholder.
 | **Unit** | Does this small piece work? | Beside the code | Framing, order book | Every new crate |
 | **Integration** | Does a crate or program work from the outside? | `tests/` in each crate | Parser, order book, replay program, market data service | Every new crate |
 | **Property** | Does it hold for any input? | `tests/`, with `proptest` | Parser never panics, book matches a simple, slow version | Every new crate |
-| **Fuzz** | Can hostile input break it? | `fuzz/` | ITCH parser and frame reader | Every new decoder |
+| **Fuzz** | Can hostile input break it? | `fuzz/` | Every decoder: ITCH, OUCH, SoupBinTCP and the frame reader | Every new decoder |
 | **Regression** | Did an old bug return? | Beside the related tests | Price priority, cancelled orders, partial fills in the book | Every bug we fix, plus each remaining bug in [lessons-from-v1](lessons-from-v1.md) |
 | **Replay** | Same input, same result? | `tests/` in `bins/replay` | State hash, with one value pinned | A full day, run locally |
 | **End-to-end** | Does an order travel through the whole system? | `tests/` at the root | A recorded file through the real service to a WebSocket client, in `bins/marketdata/tests/` | Orders, in stage 2 |
@@ -77,7 +77,7 @@ Fuzzing feeds a parser generated input and keeps the inputs that reach new code.
 ./scripts/fuzz.sh 60
 ```
 
-The number is seconds per target, 10 if left out. Both targets run at once. It needs one more tool:
+The number is seconds per target, 10 if left out. All targets run at once. It needs one more tool:
 
 ```bash
 cargo install --locked cargo-fuzz@0.13.2
@@ -91,8 +91,10 @@ rustup toolchain install nightly-2026-12-15 --profile minimal --no-self-update
 
 | Target | What must hold |
 |---|---|
-| `parse` | A parsed message matches the bytes it came from. An error describes what is actually wrong |
+| `parse` | A parsed message matches the bytes it came from, and a published one survives encoding. An error describes what is actually wrong |
 | `frames` | `FrameReader` agrees with a simple splitter, however small the pieces it reads |
+| `ouch_inbound`, `ouch_outbound` | A decoded message survives encoding, and every field we keep is written where it was read |
+| `soup` | `PacketReader` gives the same packets wherever the stream is cut, and agrees with a simple splitter |
 
 CI runs each target for 30 seconds. A failing input is saved under `fuzz/artifacts/`. Turn it into a regression test before fixing the bug.
 
