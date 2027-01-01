@@ -700,6 +700,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "openbell-exchange"
+version = "0.1.0"
+dependencies = [
+ "openbell-engine",
+ "openbell-protocol",
+ "openbell-replay",
+ "openbell-sequencer",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "openbell-marketdata"
 version = "0.1.0"
 dependencies = [

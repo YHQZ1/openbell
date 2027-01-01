@@ -43,9 +43,9 @@ A test is added together with the code it covers, never as an empty placeholder.
 | **Fuzz** | Can hostile input break it? | `fuzz/` | Every decoder: ITCH, OUCH, SoupBinTCP and the frame reader | Every new decoder |
 | **Regression** | Did an old bug return? | Beside the related tests | Price priority, cancelled orders, partial fills, and the engine's [lessons](lessons-from-v1.md) | Every bug we fix, plus each remaining bug in [lessons-from-v1](lessons-from-v1.md) |
 | **Replay** | Same input, same result? | `tests/` in `bins/replay` and `crates/engine` | State hash and engine fingerprint, each with a value pinned | A full day, run locally |
-| **End-to-end** | Does an order travel through the whole system? | `tests/` at the root | A recorded file through the real service to a WebSocket client, in `bins/marketdata/tests/` | Orders, in stage 2 |
+| **End-to-end** | Does an order travel through the whole system? | `tests/` in each program | A recorded file through the real service to a WebSocket client, and orders through the real exchange | The terminal on our exchange |
 | **Load** | How does it behave under heavy traffic? | `bins/bots`, `benches/` in each crate | [Order book and replay benchmarks](benchmarks.md) | Full load in stage 2 |
-| **Crash and chaos** | Is anything lost when machines fail? | `crates/sim`, `tests/` | [The log](#crash-tests-for-the-log) | Stage 3 |
+| **Crash and chaos** | Is anything lost when machines fail? | `crates/sim`, `tests/` | [The log](#crash-tests-for-the-log) and [the exchange](#crash-tests-for-the-exchange) | Stage 3 |
 
 ## Crash tests for the log
 
@@ -60,6 +60,26 @@ All three are in `crates/sequencer`. For a longer random run:
 ```bash
 PROPTEST_CASES=200000 OPENBELL_KILL_ROUNDS=600 cargo test -p openbell-sequencer --release --tests
 ```
+
+## Crash tests for the exchange
+
+`bins/exchange/tests/suite/crash.rs` starts the real program, has three clients send random orders without waiting, and kills it with `SIGKILL` at a random moment. Some kills land during start-up. Then it restarts it and checks:
+
+- Every reply and feed message a client received is sent again, byte for byte.
+- A client that resumes from its next number misses nothing and hears nothing twice.
+- The fingerprint after each message is the same after every restart.
+- Clients resend recent requests, and none is carried out twice.
+- Cash and shares add up to the deposits, and the feed rebuilds the engine's books.
+
+**It is not a power failure.** As with the log, a missing sync would pass. `failures.rs` covers that side: it holds a sync open and checks that nothing is sent.
+
+The normal run kills six times. For a longer run, and to repeat one with the seed it printed:
+
+```bash
+OPENBELL_CRASH_ROUNDS=1500 cargo test --release -p openbell-exchange --test suite killing -- --nocapture
+```
+
+Set `OPENBELL_CRASH_SEED` to reuse a seed. It repeats the orders, but not the exact moments of the kills.
 
 ## The matching engine
 
@@ -92,6 +112,8 @@ cargo llvm-cov --workspace --html
 The CI job has two extra settings, `%c` in the file name and `runtime-counter-relocation`, which save the counts as the program runs. Without them the market data service looks untested, because its test stops it before it can save them.
 
 The code that connects to a real browser (`main.tsx`, `browserSocket.ts`, `browserFrames.ts` and part of `Charts.tsx`) is not covered. It is checked by opening the terminal.
+
+The crash tests kill the exchange at random moments, which can leave one of its coverage files half written. The report skips such a file with a warning, and fails only if no file can be read.
 
 ## Fuzzing
 

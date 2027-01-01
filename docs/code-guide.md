@@ -1,6 +1,6 @@
 # Code guide
 
-The code has no comments, so this guide explains how to read it. Start with `frame.rs`, then `itch.rs`, then the order book in `crates/book`, then the replay tool: `lib.rs` and `main.rs`. The [matching engine](#the-matching-engine) builds on the order book and can be read next. The [market data service](#the-market-data-service) and the terminal come last.
+The code has no comments, so this guide explains how to read it. Start with `frame.rs`, then `itch.rs`, then the order book in `crates/book`, then the replay tool: `lib.rs` and `main.rs`. The [matching engine](#the-matching-engine) builds on the order book and can be read next. [The exchange](#the-exchange) joins the engine to the log and the network. The [market data service](#the-market-data-service) and the terminal come last.
 
 ## How the pieces connect
 
@@ -290,6 +290,103 @@ The caller gives each entry a time, and the log raises it if it is earlier than 
 
 **`unusable`** is set by a failed write or sync. After that, `append` does not touch the disk again.
 
+## The exchange
+
+`bins/exchange` is the program that joins the three crates. The [design](stage-2-exchange.md#how-the-parts-fit) says what it must do.
+
+### Running it
+
+Start it with the example accounts, which have made-up passwords:
+
+```bash
+cargo run --release -p openbell-exchange -- --config bins/exchange/example.json --log /tmp/openbell.log
+```
+
+It prints how many messages it replayed, the state fingerprint, and where it listens: orders on port 7900 and the public feed on 7901, on this machine only. Stop it with Ctrl-C, or kill it any way you like. Start it again with the same command and everything is back.
+
+| Option | Meaning |
+|---|---|
+| `--config FILE` | Stocks, accounts, play money and passwords |
+| `--log FILE` | The log. Created if it does not exist. Its folder must exist |
+| `--day YYYYMMDD` | The trading day, if not today's date in UTC. Needed to reopen an older log |
+| `--port N`, `--feed-port N` | Other ports. 0 picks a free one |
+| `--fingerprints` | Print the state's fingerprint after every message, for the tests |
+
+Nothing here sends orders yet. The bots come next. To start over, delete the log.
+
+### The config file
+
+[`example.json`](../bins/exchange/example.json) shows every field but two, `login_timeout_ms` (10,000 if left out) and `idle_timeout_ms` (15,000). Money is in whole dollars. A username has at most 6 characters and a password at most 10, because SoupBinTCP leaves no more room.
+
+**The config sets up a new log only.** On the first start, the stocks, accounts, deposits and market open are saved as commands, in one batch, so a crash keeps all of them or none. Later starts check that the config still describes the same setup, and refuse to start if it does not. Passwords are not part of it and can be changed at any time. The config is tried on a spare engine first, so a mistake in it never reaches the log.
+
+### The files
+
+| File | What it holds |
+|---|---|
+| `config.rs` | The config file, and the setup commands it means |
+| `clock.rs` | The trading day, and nanoseconds since its midnight |
+| `translate.rs` | OUCH bytes to engine commands, and replies back to OUCH |
+| `stream.rs` | Every message sent so far on one session, numbered |
+| `market.rs` | The engine thread: save, apply, publish. Also the replay at start |
+| `gateway.rs` | Connections: login, reading orders, writing replies |
+| `server.rs` | Opening the log and starting the threads |
+
+**Read `Market::commit` first.** It is the whole order of work: encode the waiting commands, append them to the log, apply them with the times the log returned, then publish. Nothing is published before `append` returns, and if it fails, nothing ever is.
+
+### Threads and queues
+
+```
+connection reader --+
+connection reader --+--> queue (1,024) --> engine thread --> log
+connection reader --+                           |
+                                                v
+                              one stream per account, one for the feed
+                                                |
+                                   connection writers read from these
+```
+
+**One engine thread** owns the log and the engine. It takes one command, then whatever else is already waiting, up to 1,000, and saves them together. It never waits for more, so a lone order is not delayed.
+
+**Two threads per connection:** a reader and a writer.
+
+**A writer has no queue of its own.** A stream keeps every message already framed as a SoupBinTCP packet, and each writer remembers the number it has reached. It copies at most 64 KiB, lets go of the lock and writes. So a slow reader holds up only itself, and a reconnect is the same code as a live connection, starting further back.
+
+**The streams live in memory** and grow with the log. A restart rebuilds them by replaying it.
+
+### Limits
+
+| What | Limit | Beyond it |
+|---|---|---|
+| Commands waiting for the engine | 1,024 | Readers stop reading, and TCP slows those clients down |
+| A packet from a client | 1,024 bytes | The connection is closed |
+| Connections not yet logged in | 32 | The oldest is closed |
+| Connections per account | 4 | The login is refused |
+| Feed connections | 16 | The login is refused |
+| Time to log in | 10 seconds in all | The connection is closed |
+| Time without a whole packet from a client | 15 seconds | The connection is closed |
+| Time a write can be stuck | 15 seconds | The connection is closed |
+
+A client should send a heartbeat every second, as SoupBinTCP says. The server does the same.
+
+### Where the design says nothing
+
+| Case | What the program does |
+|---|---|
+| "Refuses clients that send faster than they are answered" | It stops reading from them while the queue is full. A client that never reads its replies is closed when a write has been stuck for 15 seconds |
+| Who may read the feed | One separate username and password from the config |
+| Session name | `OB` and the trading day, the same for orders and feed, and the same after a restart |
+| A login asking for number 0 | Starts at the latest message, as SoupBinTCP says |
+| A login asking for a number not yet reached | Starts at the next one, and the reply says so |
+| Bytes that are not OUCH, data sent to the feed, a second login | The connection is closed |
+| Closing the market | Never happens. No command for it is sent |
+| OUCH's start of day message | Not sent |
+| An accepted order's state | Always "live", even if it fills or is cancelled at once. The messages that follow say what happened |
+| The log fails | Every connection is closed and the program exits with an error |
+| Midnight | Times keep counting from the trading day's midnight. A restart the next day needs `--day` |
+
+Times come from the computer's clock. If it goes back, the log keeps the last time, and the engine is given the saved one.
+
 ## The tests
 
 | File | What it checks |
@@ -313,6 +410,11 @@ The caller gives each entry a time, and the log raises it if it is earlier than 
 | `crates/sequencer/tests/damage.rs` | A real file cut at every byte, every bit flipped, and damaged lengths |
 | `crates/sequencer/tests/crash/` | A pretend disk with power failures and failing calls, fixed cases and random ones |
 | `crates/sequencer/tests/process.rs` | Real processes: a writer killed at random moments, and a second opener |
+| `bins/exchange/tests/suite/trading.rs` | Real clients against the real program: trading, every kind of reply, the feed, logins and resuming |
+| `restart.rs`, `config.rs` in the same folder | The same state after a restart, logs that must be refused, and config mistakes |
+| `hostile.rs` | Bad bytes, silent, slow and flooding clients |
+| `failures.rs` | A disk that stalls, fails or refuses a write, and a clock that goes back |
+| `crash.rs` | The program killed under load, again and again |
 | `benches/` in `crates/book`, `bins/replay` and `crates/sequencer` | How long the book, the replay path and an append take. See [benchmarks](benchmarks.md) |
 
 The two benchmark files share a small random number generator, `benches/common/random.rs` in `crates/book`, so that every run builds the same input. `iter_custom` lets a benchmark time only the part it cares about and put the book back afterwards.

@@ -1,0 +1,20 @@
+{
+  "stocks": ["AAPL", "MSFT"],
+  "accounts": [
+    {
+      "id": 1,
+      "username": "asha",
+      "password": "fake-asha",
+      "dollars": 100000,
+      "shares": { "AAPL": 1000, "MSFT": 500 }
+    },
+    {
+      "id": 2,
+      "username": "ben",
+      "password": "fake-ben",
+      "dollars": 100000,
+      "shares": { "AAPL": 1000, "MSFT": 500 }
+    }
+  ],
+  "feed": { "username": "feed", "password": "fake-feed" }
+}

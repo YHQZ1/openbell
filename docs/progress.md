@@ -4,7 +4,7 @@ Last updated: 1 January 2027
 
 **Now:** stage 2 of 5, [a working exchange](stage-2-exchange.md). Stage 1 is finished except for the full-day run.
 
-**Next:** a full-day run once the data has downloaded. In stage 2: joining the order messages, matching engine and log into one program, with restart and crash tests.
+**Next:** a full-day run once the data has downloaded. In stage 2: trading bots and the first load test.
 
 ## Stage 1
 
@@ -26,7 +26,7 @@ Last updated: 1 January 2027
 - [x] OUCH, SoupBinTCP and writing ITCH
 - [x] Matching engine
 - [x] Log
-- [ ] One program, with restart and crash tests
+- [x] One program, with restart and crash tests
 - [ ] Bots and the first load test
 - [ ] Our own feed in the terminal
 - [ ] Login and trading for people
@@ -66,3 +66,5 @@ Last updated: 1 January 2027
 **1 January 2027.** Built the matching engine in `crates/engine`. It agreed with a slow, separately written version over 40,000 random days, and review planted 24 bugs, all caught. No program uses it yet, and its fingerprint has been checked for the same value on the Mac and in CI on Linux.
 
 **1 January 2027.** Built the log in `crates/sequencer`, with its bytes described in [log-format](log-format.md). Random crash sequences on a pretend disk and killing a real process at random moments lost no confirmed message. Review planted 21 bugs: one survived and now has a test. Real power failures have not been tested, and no program uses the log yet.
+
+**1 January 2027.** Built `bins/exchange`, which joins the order messages, log and engine into one program. Killing it 1,500 times under load lost no confirmed order, and every restart gave the same state, replies and feed. That was a kill of the process, not a power failure. Review planted 23 bugs, all caught, and traded against it with a separate Python client written from the public specs, which found no disagreement. Market close is not built, and the replies and feed are kept in memory all day.

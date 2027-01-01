@@ -25,7 +25,8 @@ Three promises, each of which has to be proven by a test before it is claimed he
 | Order book for one stock: add, execute, cancel, delete, replace, best prices and depth | Working |
 | Trading terminal in the browser: order book, price chart, depth heatmap and recent trades | Working, on a recorded file or on simulated data |
 | Market data service: plays a recorded file to the terminal over a WebSocket, with pause, restart and 1x, 10x or 100x speed | Working, tried only on the quiet hour before the market opens |
-| Matching, order entry, replication | Not built |
+| Exchange: takes orders over OUCH, saves each one before acting on it, matches them, moves cash and shares, and publishes an ITCH feed. After being killed it restarts from its log with the same state | Working on one machine, used so far only by tests |
+| Trading bots, login for people, replication | Not built |
 
 Output from the first part of a real 2019 trading day:
 
@@ -67,6 +68,14 @@ cargo run --release -p openbell-replay -- data/12302019.NASDAQ_ITCH50.gz
 ```
 
 The program exits with an error if the file is incomplete, a message fails to decode, or a message does not fit the order book.
+
+To start the exchange with two made-up accounts:
+
+```bash
+cargo run --release -p openbell-exchange -- --config bins/exchange/example.json --log data/openbell.log
+```
+
+It takes orders on port 7900 and sends its feed on port 7901, on this computer only. Nothing in this repository sends it orders yet, apart from the tests. The [code guide](docs/code-guide.md) explains its options.
 
 To open the terminal you need [Node](https://nodejs.org) 22.12 or newer and [pnpm](https://pnpm.io). On its own it shows invented companies and prices.
 
@@ -134,6 +143,9 @@ More detail: [architecture](docs/architecture.md).
 ```
 crates/protocol/   wire formats, as a library
 crates/book/       order book for one stock, as a library
+crates/engine/     matching, accounts and money, as a library
+crates/sequencer/  the log that numbers and saves every message, as a library
+bins/exchange/     the exchange itself
 bins/replay/       reads recorded market data
 bins/marketdata/   plays a recorded file to the terminal
 scripts/check.sh   every quality check in one command
