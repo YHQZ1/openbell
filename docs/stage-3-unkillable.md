@@ -166,11 +166,13 @@ Anything sent that depends on a save waits for that save to finish. `raft` keeps
 ### What the log promises
 
 - Every batch holds its term. A new file records the mark just before its first message, and numbers carry on from there.
-- The opening of a day is stored at the start of its file, without message numbers. Each machine works it out from the same messages, so it is never sent.
+- The opening of a day is stored at the start of its file, without message numbers. Each machine works it out from the same messages, so it is never sent. It is stamped with the time of the message that starts the day, because a machine's own clock would make the copies differ.
+- The message that starts a day is the last of its batch, because the new file begins after it.
 - The files together are one log. Two machines may change file at slightly different numbers, and that is harmless.
 - Removing from a number on is synced before anything is written in its place.
 - When opening a file means cutting its end, the caller hears about it **before** the cut. It saves "unsure" first, or a second crash would forget that anything was lost.
-- The ballot is replaced in one step and has a checksum. A missing or damaged ballot means unsure.
+- The ballot is replaced in one step and has a checksum. A missing or damaged ballot means unsure. So does a good ballot whose log is missing, which the log cannot notice by itself: the exchange checks it.
+- Day files written by version 1 each number from 1, so they are never sent to another machine.
 
 ### When an unsure machine counts again
 

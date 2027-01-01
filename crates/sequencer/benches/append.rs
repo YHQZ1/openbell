@@ -30,7 +30,7 @@ fn append(criterion: &mut Criterion) {
                 let mut log = Log::create(&path, HEADER).expect("a new log");
                 let start = Instant::now();
                 for _ in 0..batches {
-                    black_box(log.append(&batch).expect("a confirmed batch"));
+                    black_box(log.append(1, &batch).expect("a confirmed batch"));
                 }
                 let elapsed = start.elapsed();
                 drop(log);

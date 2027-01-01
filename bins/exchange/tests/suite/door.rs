@@ -405,7 +405,7 @@ fn a_request_the_door_may_not_make_closes_it_and_changes_nothing() {
     let replayed = exchange.replayed;
     exchange.kill();
     let rebuilt = rebuild(&home.log(), home.day);
-    assert_eq!(rebuilt.commands.len() as u64, replayed);
+    assert_eq!((rebuilt.commands.len() - rebuilt.opening) as u64, replayed);
     assert!(!rebuilt.commands.contains(&Command::Join {
         account: Account(ALICE),
         amount: CASH,

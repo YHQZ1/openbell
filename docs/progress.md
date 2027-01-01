@@ -4,7 +4,7 @@ Last updated: 2 January 2027
 
 **Now:** stage 3 of 5, [unkillable](stage-3-unkillable.md). Stages 1 and 2 are finished.
 
-**Next:** version 2 of the log file, then joining the Raft rules and the log into an exchange that runs on three machines.
+**Next:** joining the Raft rules and the log into an exchange that runs on three machines.
 
 ## Stage 1
 
@@ -35,7 +35,7 @@ Last updated: 2 January 2027
 
 - [x] Design, approved by the owner
 - [x] [Raft rules and the crash simulator](raft.md)
-- [ ] Log file, version 2
+- [x] [Log file, version 2](log-format.md), and the ballot
 - [ ] Three programs that replicate one exchange
 - [ ] Clients that find the leader
 - [ ] Killing real leaders under load
@@ -95,3 +95,5 @@ Last updated: 2 January 2027
 **2 January 2027.** Published [v0.2.0](https://github.com/YHQZ1/openbell/releases/tag/v0.2.0), the end of stage 2. The owner approved the [design for stage 3](stage-3-unkillable.md) with all four choices as recommended.
 
 **2 January 2027.** Built the [Raft rules and the crash simulator](raft.md). A million simulated runs pass on the worker's final code, and every well-known mistake planted in it is caught. It found three gaps in the design, now closed. Review planted 24 more bugs. 15 got past the tests and 150,000 runs each: 14 now have direct tests, and one showed a line that was not needed. Nothing uses the rules yet.
+
+**2 January 2027.** Built [version 2 of the log](log-format.md) and the ballot, and moved the exchange onto it. A version 1 log is upgraded when it is first opened, and the original is kept beside it. The worker's long runs passed: 200,000 random cases and 600 kills of the log, and 2,100 kills of the exchange. Nothing runs on three machines yet.

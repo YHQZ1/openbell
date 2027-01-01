@@ -148,15 +148,23 @@ impl Home {
             rules_version: RULES_VERSION,
         };
         let log = Log::open(&self.path(&format!("{day}.log")), header).unwrap();
+        let mut opening = log.opening();
         let mut entries = log.entries();
         let mut engine = Engine::default();
         let mut events = Vec::new();
         let mut market = Market::default();
         let mut locate = 0;
         let mut trades = Vec::new();
-        while let Some(entry) = entries.next_entry().unwrap() {
-            let command = openbell_engine::Command::decode(entry.bytes).unwrap();
-            engine.apply(entry.time, &command, &mut events);
+        loop {
+            let (time, bytes) = if let Some(entry) = opening.next_entry().unwrap() {
+                (entry.time, entry.bytes)
+            } else if let Some(stored) = entries.next_entry().unwrap() {
+                (stored.time, stored.bytes)
+            } else {
+                break;
+            };
+            let command = openbell_engine::Command::decode(bytes).unwrap();
+            engine.apply(time, &command, &mut events);
             for event in events.drain(..) {
                 if let Event::Feed(message) = event {
                     locate = locate.max(message.locate);

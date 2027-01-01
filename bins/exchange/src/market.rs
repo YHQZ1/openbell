@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use openbell_engine::{Account, Command, Engine, Event, RULES_VERSION};
 use openbell_protocol::door;
-use openbell_sequencer::{Disk, Entry, Header, Log};
+use openbell_sequencer::{Disk, Entry, Header, Log, Mark};
 
 use crate::clock::Day;
 use crate::config::try_out;
@@ -17,6 +17,7 @@ use crate::today::{Current, To, Today};
 use crate::translate::outbound;
 
 const MOST_IN_A_BATCH: usize = 1_000;
+const TERM: u64 = 1;
 const LOOKS_AT_THE_CLOCK_EVERY: Duration = Duration::from_millis(100);
 
 #[derive(Default)]
@@ -51,7 +52,6 @@ struct Book<D: Disk> {
     today: Arc<Today>,
     log: Log<D::File>,
     engine: Engine,
-    messages: u64,
 }
 
 pub(crate) struct Started<D: Disk> {
@@ -90,8 +90,8 @@ impl<D: Disk> Market<D> {
         }
         let day = newest.unwrap_or(today);
         let log = match newest {
-            Some(day) => Log::open_on(&disk, &logs::path(&folder, day), header(day))?,
-            None => create(&disk, &folder, day, &setup, now)?,
+            Some(day) => Log::open_on(&disk, &logs::path(&folder, day), header(day), |_| Ok(()))?,
+            None => create(&disk, &folder, day, Mark::default(), &setup, now)?,
         };
         let discarded_bytes = log.discarded_bytes();
         let first = Arc::new(Today::new(day, accounts.iter().copied()));
@@ -107,15 +107,14 @@ impl<D: Disk> Market<D> {
                 today: first,
                 log,
                 engine: Engine::default(),
-                messages: 0,
             },
             events: Vec::new(),
             outbox: Outbox::default(),
         };
-        market.replay(day == today)?;
+        let applied = market.replay(day == today)?;
         if day < today {
             market.open_day(today)?;
-        } else if market.book.messages == 0 {
+        } else if applied == 0 {
             market.commit(&market.setup.clone())?;
         }
         Ok(Started {
@@ -126,7 +125,7 @@ impl<D: Disk> Market<D> {
     }
 
     pub(crate) fn messages(&self) -> u64 {
-        self.book.messages
+        self.book.log.end().number - self.book.log.previous().number
     }
 
     pub(crate) fn fingerprint(&self) -> u64 {
@@ -177,7 +176,8 @@ impl<D: Disk> Market<D> {
         opening.extend(self.book.engine.carry_over());
         try_out(&opening).map_err(Error::NewDay)?;
         let now = (self.clock)();
-        let log = create(&self.disk, &self.folder, day, &opening, now)?;
+        let previous = self.book.log.end();
+        let log = create(&self.disk, &self.folder, day, previous, &opening, now)?;
         let today = Arc::new(Today::new(day, self.accounts.iter().copied()));
         let ended = std::mem::replace(
             &mut self.book,
@@ -185,7 +185,6 @@ impl<D: Disk> Market<D> {
                 today,
                 log,
                 engine: Engine::default(),
-                messages: 0,
             },
         );
         self.replay(false)?;
@@ -194,20 +193,29 @@ impl<D: Disk> Market<D> {
         Ok(())
     }
 
-    fn replay(&mut self, check_setup: bool) -> Result<(), Error> {
+    fn replay(&mut self, check_setup: bool) -> Result<u64, Error> {
         write_line(&mut self.trace, format_args!("day {}", self.book.today.day))?;
-        let mut entries = self.book.log.entries();
         let mut expected = self.setup.iter().filter(|_| check_setup);
-        while let Some(stored) = entries.next_entry()? {
-            let command = Command::decode(stored.bytes).map_err(Error::Command)?;
+        let mut applied = 0;
+        let mut opening = self.book.log.opening();
+        let mut entries = self.book.log.entries();
+        loop {
+            let (number, time, bytes) = if let Some(entry) = opening.next_entry()? {
+                (None, entry.time, entry.bytes)
+            } else if let Some(stored) = entries.next_entry()? {
+                (Some(stored.number), stored.time, stored.bytes)
+            } else {
+                break;
+            };
+            let command = Command::decode(bytes).map_err(Error::Command)?;
             if expected.next().is_some_and(|expected| *expected != command) {
                 return Err(Error::SetupChanged);
             }
-            self.book
-                .engine
-                .apply(stored.time, &command, &mut self.events);
-            self.book.messages = stored.number;
-            write_state(&mut self.trace, stored.number, &self.book.engine)?;
+            self.book.engine.apply(time, &command, &mut self.events);
+            applied += 1;
+            if let Some(number) = number {
+                write_state(&mut self.trace, number, &self.book.engine)?;
+            }
             route(
                 &command,
                 &self.book.engine,
@@ -216,7 +224,8 @@ impl<D: Disk> Market<D> {
             );
             self.outbox.deliver(&self.book.today);
         }
-        flush(&mut self.trace)
+        flush(&mut self.trace)?;
+        Ok(applied)
     }
 
     fn commit(&mut self, commands: &[Command]) -> Result<(), Error> {
@@ -225,12 +234,13 @@ impl<D: Disk> Market<D> {
             .iter()
             .map(|_| day.time_of_day((self.clock)()))
             .collect();
-        let stamps = with_entries(commands, &times, |entries| self.book.log.append(entries))?;
+        let stamps = with_entries(commands, &times, |entries| {
+            self.book.log.append(TERM, entries)
+        })?;
         for (command, stamp) in commands.iter().zip(stamps) {
             self.book
                 .engine
                 .apply(stamp.time, command, &mut self.events);
-            self.book.messages = stamp.number;
             write_state(&mut self.trace, stamp.number, &self.book.engine)?;
             route(
                 command,
@@ -256,13 +266,14 @@ fn create<D: Disk>(
     disk: &D,
     folder: &std::path::Path,
     day: Day,
+    previous: Mark,
     commands: &[Command],
     now: u64,
 ) -> Result<Log<D::File>, Error> {
     let times = vec![day.time_of_day(now); commands.len()];
     let path = logs::path(folder, day);
     Ok(with_entries(commands, &times, |entries| {
-        Log::create_with_on(disk, &path, header(day), entries)
+        Log::create_with_on(disk, &path, header(day), previous, entries)
     })?)
 }
 

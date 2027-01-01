@@ -67,8 +67,10 @@ fn setup_goes_through_the_log_once() {
     assert_eq!((second.replayed, &second.state), (count, &state));
     drop(second);
 
-    let commands = rebuild(&home.log(), home.day).commands;
-    assert_eq!(commands.len() as u64, count);
+    let rebuilt = rebuild(&home.log(), home.day);
+    assert_eq!(count, 0, "the opening has no message numbers");
+    let commands = rebuilt.commands;
+    assert_eq!(commands.len(), rebuilt.opening);
     let opened = commands
         .iter()
         .filter(|&&command| command == Command::OpenMarket)
@@ -124,7 +126,7 @@ fn a_log_holding_something_that_is_not_a_command_is_refused() {
         time: 0,
         bytes: b"?",
     };
-    log.append(&[entry]).unwrap();
+    log.append(1, &[entry]).unwrap();
     drop(log);
     let error = refusal(&home);
     assert!(

@@ -29,10 +29,13 @@ fn only_identical_orders_may_share_a_number() {
         for shares in [5, second] {
             let mut bytes = Vec::new();
             replacement(shares).encode(&mut bytes);
-            log.append(&[Entry {
-                time: 0,
-                bytes: &bytes,
-            }])
+            log.append(
+                1,
+                &[Entry {
+                    time: 0,
+                    bytes: &bytes,
+                }],
+            )
             .unwrap();
         }
         drop(log);

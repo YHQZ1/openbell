@@ -126,6 +126,17 @@ impl PretendDisk {
         state.fault = None;
     }
 
+    pub(crate) fn install(&self, path: &Path, bytes: &[u8]) {
+        let mut file = self.open_or_create(path).unwrap();
+        file.write_at(bytes, 0).unwrap();
+        file.sync().unwrap();
+        self.sync_directory(path).unwrap();
+    }
+
+    pub(crate) fn contains(&self, path: &Path) -> bool {
+        self.0.borrow().names.contains_key(path)
+    }
+
     pub(crate) fn cached(&self, path: &Path) -> Vec<u8> {
         let state = self.0.borrow();
         state.inodes[state.names[path]].cache.clone()

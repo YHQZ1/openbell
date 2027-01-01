@@ -36,10 +36,19 @@ fn replay(log: &Path, day: u32) -> Result<Replayed, String> {
     };
     let log = Log::open(log, header).map_err(|error| format!("the log: {error}"))?;
     let mut replayed = Replayed::default();
-    let mut entries = log.entries();
     let mut events = Vec::new();
-    while let Some(stored) = entries.next_entry().map_err(|error| error.to_string())? {
-        let command = Command::decode(stored.bytes).map_err(|error| error.to_string())?;
+    let mut opening = log.opening();
+    let mut entries = log.entries();
+    loop {
+        let (time, bytes) =
+            if let Some(entry) = opening.next_entry().map_err(|error| error.to_string())? {
+                (entry.time, entry.bytes)
+            } else if let Some(stored) = entries.next_entry().map_err(|error| error.to_string())? {
+                (stored.time, stored.bytes)
+            } else {
+                break;
+            };
+        let command = Command::decode(bytes).map_err(|error| error.to_string())?;
         match command {
             Command::AddStock { symbol } => replayed.stocks.push(symbol),
             Command::DepositCash { amount, .. } => replayed.cash_in += amount,
@@ -68,7 +77,7 @@ fn replay(log: &Path, day: u32) -> Result<Replayed, String> {
             }
             _ => {}
         }
-        replayed.engine.apply(stored.time, &command, &mut events);
+        replayed.engine.apply(time, &command, &mut events);
         for event in events.drain(..) {
             match event {
                 Event::Reply(reply) => *replayed.replies.entry(reply.account.0).or_default() += 1,

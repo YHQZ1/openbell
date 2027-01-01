@@ -3,12 +3,16 @@ mod common;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use common::{HEADER, Written, append, read};
-use openbell_sequencer::{Disk, DiskFile, Error, Log, MAX_BATCH, OsDisk};
+use common::{HEADER, Written, append, entries_of, read, read_opening};
+use openbell_sequencer::{Disk, DiskFile, Error, Log, MAX_BATCH, Mark, OsDisk};
 use tempfile::TempDir;
 
-const FILE_HEADER: usize = 22;
-const BATCH_HEADER: usize = 28;
+const FILE_HEADER: usize = 46;
+const BATCH_HEADER: usize = 40;
+const PREVIOUS: Mark = Mark {
+    term: 1,
+    number: 70,
+};
 
 #[derive(Default)]
 struct Unsynced;
@@ -77,8 +81,10 @@ impl Sample {
     fn new(batches: &[Vec<(u64, Vec<u8>)>]) -> Self {
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("day.log");
-        let mut log = Log::create_on(&Unsynced, &path, HEADER).unwrap();
-        let mut ends = vec![FILE_HEADER];
+        let opening = opening();
+        let mut log =
+            Log::create_with_on(&Unsynced, &path, HEADER, PREVIOUS, &entries_of(&opening)).unwrap();
+        let mut ends = vec![fs::metadata(&path).unwrap().len() as usize];
         let mut written = Vec::new();
         for batch in batches {
             written.push(append(&mut log, batch).unwrap());
@@ -110,6 +116,7 @@ impl Sample {
         fs::write(&self.path, bytes).unwrap();
         let log = open(&self.path).unwrap_or_else(|error| panic!("{what}: {error}"));
         assert_eq!(read(&log), self.first(kept), "{what}");
+        assert_eq!(read_opening(&log), opening(), "{what}");
         assert_eq!(
             log.discarded_bytes(),
             (bytes.len() - self.ends[kept]) as u64,
@@ -123,9 +130,13 @@ impl Sample {
     }
 
     fn assert_refused(&self, bytes: &[u8], batch: usize, what: &str) {
+        let number = PREVIOUS.number + self.first(batch).len() as u64 + 1;
+        self.assert_damaged(bytes, self.ends[batch], number, what);
+    }
+
+    fn assert_damaged(&self, bytes: &[u8], at: usize, expected_number: u64, what: &str) {
         fs::write(&self.path, bytes).unwrap();
-        let expected_offset = self.ends[batch] as u64;
-        let expected_number = self.first(batch).len() as u64 + 1;
+        let expected_offset = at as u64;
         match open(&self.path).err() {
             Some(Error::Damaged { offset, number }) => {
                 assert_eq!(
@@ -140,8 +151,12 @@ impl Sample {
     }
 }
 
+fn opening() -> Vec<(u64, Vec<u8>)> {
+    vec![(1, b"opening".to_vec()), (1, b"of the day".to_vec())]
+}
+
 fn open(path: &Path) -> Result<Log<UnsyncedFile>, Error> {
-    Log::open_on(&Unsynced, path, HEADER)
+    Log::open_on(&Unsynced, path, HEADER, |_| Ok(()))
 }
 
 #[test]
@@ -149,15 +164,15 @@ fn a_file_cut_at_any_byte_keeps_every_whole_batch_before_the_cut() {
     let sample = Sample::small();
     for length in 0..=sample.bytes.len() {
         let bytes = &sample.bytes[..length];
+        let what = format!("cut to {length}");
         if length < FILE_HEADER {
             fs::write(&sample.path, bytes).unwrap();
-            assert!(
-                matches!(open(&sample.path), Err(Error::NotALog)),
-                "{length}"
-            );
+            assert!(matches!(open(&sample.path), Err(Error::NotALog)), "{what}");
+        } else if length < sample.ends[0] {
+            sample.assert_damaged(bytes, FILE_HEADER, PREVIOUS.number + 1, &what);
         } else {
             let kept = sample.ends.iter().filter(|end| **end <= length).count() - 1;
-            sample.assert_cut(bytes, kept, &format!("cut to {length}"));
+            sample.assert_cut(bytes, kept, &what);
         }
     }
 }
@@ -173,13 +188,15 @@ fn any_flipped_bit_is_cut_only_in_the_final_batch_and_refused_before_it() {
         if bit / 8 < FILE_HEADER {
             fs::write(&sample.path, &bytes).unwrap();
             assert!(matches!(open(&sample.path), Err(Error::NotALog)), "{what}");
-            continue;
-        }
-        let batch = sample.ends.iter().filter(|end| **end <= bit / 8).count() - 1;
-        if batch == last {
-            sample.assert_cut(&bytes, last, &what);
+        } else if bit / 8 < sample.ends[0] {
+            sample.assert_damaged(&bytes, FILE_HEADER, PREVIOUS.number + 1, &what);
         } else {
-            sample.assert_refused(&bytes, batch, &what);
+            let batch = sample.ends.iter().filter(|end| **end <= bit / 8).count() - 1;
+            if batch == last {
+                sample.assert_cut(&bytes, last, &what);
+            } else {
+                sample.assert_refused(&bytes, batch, &what);
+            }
         }
     }
 }
@@ -269,7 +286,18 @@ fn damage_after_opening_is_reported_and_never_returned() {
     for _ in 0..2 {
         assert!(matches!(
             entries.next_entry(),
-            Err(Error::Damaged { number: 2, .. })
+            Err(Error::Damaged { number: 72, .. })
         ));
     }
+}
+
+#[test]
+fn an_old_header_of_the_very_batch_that_is_missing_does_not_make_it_damage() {
+    let old = Sample::new(&[vec![(1, vec![1; 100])], vec![(2, b"old".to_vec())]]);
+    let new = Sample::new(&[vec![(1, vec![1; 10])]]);
+    let stale = old.ends[1];
+    let mut bytes = new.bytes.clone();
+    bytes.resize(stale, 0);
+    bytes.extend_from_slice(&old.bytes[stale..]);
+    new.assert_cut(&bytes, 1, "the same number, later in the file");
 }

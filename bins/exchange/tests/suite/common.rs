@@ -425,6 +425,7 @@ pub(crate) fn client_order_id(user_ref: u32) -> ClOrdId {
 
 pub(crate) struct Rebuilt {
     pub(crate) engine: Engine,
+    pub(crate) opening: usize,
     pub(crate) commands: Vec<Command>,
     pub(crate) times: Vec<u64>,
     pub(crate) feed: Vec<Vec<u8>>,
@@ -439,18 +440,28 @@ pub(crate) fn rebuild(log: &Path, day: Day) -> Rebuilt {
     let log = Log::open(log, header).unwrap();
     let mut rebuilt = Rebuilt {
         engine: Engine::default(),
+        opening: 0,
         commands: Vec::new(),
         times: Vec::new(),
         feed: Vec::new(),
         replies: BTreeMap::new(),
     };
+    let mut opening = log.opening();
     let mut entries = log.entries();
     let mut events = Vec::new();
-    while let Some(stored) = entries.next_entry().unwrap() {
-        let command = Command::decode(stored.bytes).unwrap();
+    loop {
+        let (time, bytes) = if let Some(entry) = opening.next_entry().unwrap() {
+            rebuilt.opening += 1;
+            (entry.time, entry.bytes)
+        } else if let Some(stored) = entries.next_entry().unwrap() {
+            (stored.time, stored.bytes)
+        } else {
+            break;
+        };
+        let command = Command::decode(bytes).unwrap();
         rebuilt.commands.push(command);
-        rebuilt.times.push(stored.time);
-        rebuilt.engine.apply(stored.time, &command, &mut events);
+        rebuilt.times.push(time);
+        rebuilt.engine.apply(time, &command, &mut events);
         for event in events.drain(..) {
             match event {
                 Event::Feed(message) => {
