@@ -1,0 +1,19 @@
+{
+  "seed": 1,
+  "stocks": [
+    { "symbol": "QUILLFOX", "price_cents": 4200 },
+    { "symbol": "NIMBOWL", "price_cents": 11850 },
+    { "symbol": "VELTRAQ", "price_cents": 27300 },
+    { "symbol": "TIDEMINT", "price_cents": 1875 },
+    { "symbol": "BRASSOWL", "price_cents": 8640 }
+  ],
+  "bots": [
+    { "name": "mm1", "role": "maker", "dollars": 20000000, "shares_of_each": 20000 },
+    { "name": "mm2", "role": "maker", "dollars": 20000000, "shares_of_each": 20000 },
+    { "name": "mm3", "role": "maker", "dollars": 20000000, "shares_of_each": 20000 },
+    { "name": "tk1", "role": "taker", "dollars": 10000000, "shares_of_each": 10000 },
+    { "name": "tk2", "role": "taker", "dollars": 10000000, "shares_of_each": 10000 },
+    { "name": "tk3", "role": "taker", "dollars": 10000000, "shares_of_each": 10000 },
+    { "name": "tk4", "role": "taker", "dollars": 10000000, "shares_of_each": 10000 }
+  ]
+}
