@@ -94,7 +94,7 @@ In stage 2, `exchange` holds the gateway, sequencer and engine in one program. T
 |---|---|---|
 | 1. Replay | A real Nasdaq day playing in a live terminal | The book rebuilds with no errors ([spec](stage-1-replay.md)) |
 | 2. Exchange | Bots trading with each other | Replaying the log gives an identical state ([spec](stage-2-exchange.md)) |
-| 3. Unkillable | Kill the leader at full load | Thousands of simulated crashes, no lost or repeated trade |
+| 3. Unkillable | Kill the leader at full load | Thousands of simulated crashes, no lost or repeated trade ([design](stage-3-unkillable.md)) |
 | 4. Fast and big | Published latency numbers | Anyone can rerun the benchmark on Linux |
 | 5. Full venue | Auctions, surveillance, ledger, control room | The ledger balances after every chaos run |
 
