@@ -1249,7 +1249,7 @@ checksum = "d6790f58c7ff633d8771f42965289203411a5e5c68388703c06e14f24770b41e"
 
 [[package]]
 name = "openbell-book"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "criterion",
  "openbell-protocol",
@@ -1258,7 +1258,7 @@ dependencies = [
 
 [[package]]
 name = "openbell-bots"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "openbell-client",
  "openbell-engine",
@@ -1272,7 +1272,7 @@ dependencies = [
 
 [[package]]
 name = "openbell-client"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "openbell-protocol",
  "serde",
@@ -1280,7 +1280,7 @@ dependencies = [
 
 [[package]]
 name = "openbell-engine"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "openbell-book",
  "openbell-protocol",
@@ -1290,7 +1290,7 @@ dependencies = [
 
 [[package]]
 name = "openbell-exchange"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "openbell-engine",
  "openbell-protocol",
@@ -1304,7 +1304,7 @@ dependencies = [
 
 [[package]]
 name = "openbell-marketdata"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "axum",
  "flate2",
@@ -1323,14 +1323,14 @@ dependencies = [
 
 [[package]]
 name = "openbell-protocol"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "proptest",
 ]
 
 [[package]]
 name = "openbell-replay"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "criterion",
  "flate2",
@@ -1340,7 +1340,7 @@ dependencies = [
 
 [[package]]
 name = "openbell-sequencer"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "crc32fast",
  "criterion",
@@ -1350,7 +1350,7 @@ dependencies = [
 
 [[package]]
 name = "openbell-web"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "axum",
  "base64 0.22.1",

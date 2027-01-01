@@ -217,5 +217,5 @@ Auctions, price bands and automatic halts, fees, hidden orders and the separate 
 - [x] Cash and shares balance after every test.
 - [x] The public feed rebuilds the same books.
 - [x] Bots trade with each other and the terminal shows it live.
-- [ ] A person can log in and trade in the browser.
-- [ ] Every stage 2 bug in [lessons from version one](lessons-from-v1.md) has a test.
+- [x] A person can log in and trade in the browser.
+- [x] Every stage 2 bug in [lessons from version one](lessons-from-v1.md) has a test.

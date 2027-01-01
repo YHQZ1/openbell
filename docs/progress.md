@@ -4,7 +4,7 @@ Last updated: 2 January 2027
 
 **Now:** stage 2 of 5, [a working exchange](stage-2-exchange.md). Stage 1 is finished.
 
-**Next:** tick off what stage 2 set out to prove, release it, then design stage 3.
+**Next:** release stage 2, then design stage 3.
 
 ## Stage 1
 
@@ -80,3 +80,5 @@ Last updated: 2 January 2027
 **2 January 2027.** Built the [pages for people](pages.md) in the look the owner chose: dark only, with a logo of two interlocking lines. In headless Chrome, against the real exchange, bots and web service and a pretend GitHub, a person logged in, bought, sold, placed and cancelled orders, and traded through a bot with a key. With an order on its way, the exchange and the web service were each killed, and each order was carried out once. Across a real midnight the page kept the same cash and shares and dropped the waiting order. Review found the portfolio laid out wrongly on a wide screen, which no test could see; a test now guards the cause. Of 64 planted bugs, 17 got past the tests at first. One changed nothing and one showed a check that was not needed, which was removed. The other 15 are now caught. Not yet tried: a real GitHub login, Safari, Firefox, a real phone or a screen reader.
 
 **2 January 2027.** The owner logged in with the real GitHub. A test that failed once on GitHub led to a real bug: a viewer could be left with an empty book after midnight. The market data service looked for the chosen stock once, and if it looked before the new day's list arrived it never looked again. It happened in 2 of 48 midnights on a busy Mac. It now keeps looking, and two tests that failed before the fix cover it.
+
+**2 January 2027.** Stage 2 is finished. The owner bought 200 shares in the browser, in two fills, and the portfolio was right to the cent. Every bug from version one that belongs to stage 2 now has a [named test](lessons-from-v1.md). One was missing: an order whose cost wraps around to zero in 32 bits.

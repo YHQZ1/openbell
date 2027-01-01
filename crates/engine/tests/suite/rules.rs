@@ -201,6 +201,17 @@ fn prices_must_be_in_range_and_on_the_tick() {
 }
 
 #[test]
+fn regression_an_order_too_large_to_pay_for_is_refused_however_large() {
+    let costs_nothing_in_32_bits = (65_536, 1_638_400);
+    for (shares, price) in [costs_nothing_in_32_bits, (999_999, 1_999_999_900)] {
+        let mut engine = market();
+        let events = run(&mut engine, buy(ASHA, 1, shares, price));
+        assert_eq!(rejection(&events), RejectReason::NotEnoughCash);
+        assert_eq!(engine.cash(ASHA), Some(holding(dollars(10_000), 0)));
+    }
+}
+
+#[test]
 fn an_unknown_stock_and_a_market_that_is_not_open_are_rejected() {
     let mut engine = market();
     let mut unknown = buy(ASHA, 1, 1, dollars(1));
