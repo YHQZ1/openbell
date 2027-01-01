@@ -1,5 +1,7 @@
 mod files;
 mod net;
+#[cfg(test)]
+mod tests;
 
 use std::collections::{BTreeMap, VecDeque};
 use std::io::{self, Write};

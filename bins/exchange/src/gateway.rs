@@ -151,6 +151,11 @@ impl Gateway {
         lock(&self.doors).open = true;
     }
 
+    #[cfg(test)]
+    pub(crate) fn is_open(&self) -> bool {
+        lock(&self.doors).open
+    }
+
     pub(crate) fn close(&self) {
         let mut doors = lock(&self.doors);
         doors.open = false;

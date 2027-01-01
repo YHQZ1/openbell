@@ -25,6 +25,11 @@ pub(crate) struct Peers {
 }
 
 impl Peers {
+    #[cfg(test)]
+    pub(crate) fn to(queues: [Option<SyncSender<Vec<u8>>>; 3]) -> Self {
+        Self { queues }
+    }
+
     pub(crate) fn send(&self, to: Id, frame: Vec<u8>) {
         if let Some(queue) = &self.queues[to.index()] {
             let _dropped_when_full = queue.try_send(frame);
