@@ -82,14 +82,22 @@ fn read_days(home: &Home) -> Days {
             rules_version: RULES_VERSION,
         };
         let log = Log::open(&copy, header).unwrap();
+        let mut opening = log.opening();
         let mut entries = log.entries();
         let mut engine = Engine::default();
         let mut events = Vec::new();
         let mut commands = Vec::new();
         let mut joined = Vec::new();
-        while let Some(stored) = entries.next_entry().unwrap() {
-            let command = Command::decode(stored.bytes).unwrap();
-            engine.apply(stored.time, &command, &mut events);
+        loop {
+            let (number, time, bytes) = if let Some(entry) = opening.next_entry().unwrap() {
+                (None, entry.time, entry.bytes)
+            } else if let Some(stored) = entries.next_entry().unwrap() {
+                (Some(stored.number), stored.time, stored.bytes)
+            } else {
+                break;
+            };
+            let command = Command::decode(bytes).unwrap();
+            engine.apply(time, &command, &mut events);
             let refused = events
                 .iter()
                 .any(|event| matches!(event, Event::Refused { .. }));
@@ -100,10 +108,12 @@ fn read_days(home: &Home) -> Days {
                 joined.push(account.0);
             }
             commands.push(command);
-            days.states.insert(
-                (day.number(), stored.number),
-                format!("{:016x}", engine.fingerprint()),
-            );
+            if let Some(number) = number {
+                days.states.insert(
+                    (day.number(), number),
+                    format!("{:016x}", engine.fingerprint()),
+                );
+            }
         }
         let opened = commands
             .iter()

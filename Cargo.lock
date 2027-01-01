@@ -1292,6 +1292,7 @@ dependencies = [
 name = "openbell-exchange"
 version = "0.2.0"
 dependencies = [
+ "crc32fast",
  "openbell-engine",
  "openbell-protocol",
  "openbell-replay",

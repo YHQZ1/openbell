@@ -73,7 +73,7 @@ fn child_process() {
             .zip(&payloads)
             .map(|(time, bytes)| Entry { time, bytes })
             .collect();
-        log.append(&batch).unwrap();
+        log.append(1, &batch).unwrap();
         number += size;
         say(&format!("confirmed {number}"));
     }

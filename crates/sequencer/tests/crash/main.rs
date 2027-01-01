@@ -1,15 +1,20 @@
+mod ballot;
+#[path = "../bytes/mod.rs"]
+mod bytes;
 #[path = "../common/mod.rs"]
 mod common;
+mod model;
 mod pretend;
 mod random;
+mod removal;
+mod upgrade;
 
 use std::io::ErrorKind;
 use std::path::Path;
 
-use common::{HEADER, Written, append, read};
-use openbell_sequencer::{Disk, DiskFile, Entry, Error, Log};
+use common::{HEADER, Written, append, entries_of, read, read_opening};
+use openbell_sequencer::{Disk, DiskFile, Error, Log, Mark};
 use pretend::{Fault, PretendDisk, PretendFile};
-use proptest::prelude::*;
 use random::Random;
 
 const SEEDS: u64 = 40;
@@ -19,7 +24,7 @@ fn path() -> &'static Path {
 }
 
 fn open(disk: &PretendDisk) -> Result<Log<PretendFile>, Error> {
-    Log::open_on(disk, path(), HEADER)
+    Log::open_on(disk, path(), HEADER, |_| Ok(()))
 }
 
 fn create(disk: &PretendDisk) -> Result<Log<PretendFile>, Error> {
@@ -221,26 +226,27 @@ fn opening() -> Vec<(u64, Vec<u8>)> {
         .collect()
 }
 
+const PREVIOUS: Mark = Mark {
+    term: 2,
+    number: 500,
+};
+
 fn create_with_opening(disk: &PretendDisk) -> Result<Log<PretendFile>, Error> {
     let opening = opening();
-    let entries: Vec<Entry<'_>> = opening
-        .iter()
-        .map(|(time, bytes)| Entry { time: *time, bytes })
-        .collect();
-    Log::create_with_on(disk, path(), HEADER, &entries)
+    Log::create_with_on(disk, path(), HEADER, PREVIOUS, &entries_of(&opening))
 }
 
 #[test]
 fn a_log_created_with_an_opening_has_all_of_it_or_does_not_exist() {
-    let whole: Vec<Written> = (1..)
-        .zip(opening())
-        .map(|(number, (time, bytes))| (number, time, bytes))
-        .collect();
+    let assert_whole = |log: &Log<PretendFile>, what: &str| {
+        assert_eq!(read_opening(log), opening(), "{what}");
+        assert_eq!((log.previous(), log.end()), (PREVIOUS, PREVIOUS), "{what}");
+    };
     let steps = operations_of(
         |disk| drop(create_with_opening(disk).unwrap()),
         &PretendDisk::default(),
     );
-    assert_eq!(steps, 10);
+    assert_eq!(steps, 8);
     for step in 1..=steps {
         for fault in [Fault::Error, Fault::ProcessDies, Fault::PowerFails] {
             for seed in 0..SEEDS / 4 {
@@ -248,86 +254,17 @@ fn a_log_created_with_an_opening_has_all_of_it_or_does_not_exist() {
                 disk.fail_after(step, fault);
                 assert!(create_with_opening(&disk).is_err(), "step {step}");
                 disk.restart(&mut Random::new(seed));
+                let what = format!("step {step} {fault:?} seed {seed}");
                 match open(&disk) {
-                    Ok(log) => assert_eq!(read(&log), whole, "step {step} {fault:?} seed {seed}"),
+                    Ok(log) => assert_whole(&log, &what),
                     Err(Error::Io(error)) if error.kind() == ErrorKind::NotFound => {
                         drop(create_with_opening(&disk).unwrap());
                         disk.power_failure(&mut Random::new(seed));
-                        assert_eq!(read(&open(&disk).unwrap()), whole);
+                        assert_whole(&open(&disk).unwrap(), &what);
                     }
-                    Err(error) => panic!("step {step} {fault:?} seed {seed}: {error}"),
+                    Err(error) => panic!("{what}: {error}"),
                 }
             }
-        }
-    }
-}
-
-const ROUNDS: usize = 30;
-
-fn random_batch(random: &mut Random) -> Vec<(u64, Vec<u8>)> {
-    (0..1 + random.below(4))
-        .map(|_| {
-            let byte = random.below(256) as u8;
-            let length = random.below(200);
-            (random.below(1_000_000) as u64, vec![byte; length])
-        })
-        .collect()
-}
-
-fn run(seed: u64) {
-    let mut random = Random::new(seed);
-    let disk = PretendDisk::default();
-    let path = path();
-    let mut confirmed: Vec<Written> = Vec::new();
-    let mut unconfirmed: Vec<Written> = Vec::new();
-    let mut created = false;
-
-    for round in 0..ROUNDS {
-        if random.below(3) > 0 {
-            let fault = [Fault::Error, Fault::ProcessDies, Fault::PowerFails][random.below(3)];
-            disk.fail_after(1 + random.below(20) as u64, fault);
-        }
-        let opened = match Log::open_on(&disk, path, HEADER) {
-            Err(Error::Io(error)) if error.kind() == ErrorKind::NotFound => {
-                assert!(!created, "seed {seed}: the log vanished");
-                Log::create_on(&disk, path, HEADER)
-            }
-            opened => opened,
-        };
-        match opened {
-            Ok(mut log) => {
-                created = true;
-                let found = read(&log);
-                if found.len() > confirmed.len() {
-                    confirmed.append(&mut unconfirmed);
-                }
-                unconfirmed.clear();
-                assert_eq!(found, confirmed, "seed {seed} round {round}");
-
-                for _ in 0..random.below(8) {
-                    let batch = random_batch(&mut random);
-                    match append(&mut log, &batch) {
-                        Ok(written) => confirmed.extend(written),
-                        Err(Error::Io(_)) => {
-                            let mut time = confirmed.last().map_or(0, |entry| entry.1);
-                            for (number, (given, bytes)) in
-                                (confirmed.len() as u64 + 1..).zip(batch)
-                            {
-                                time = time.max(given);
-                                unconfirmed.push((number, time, bytes));
-                            }
-                            break;
-                        }
-                        Err(error) => panic!("seed {seed}: {error}"),
-                    }
-                }
-            }
-            Err(Error::Io(_)) => {}
-            Err(error) => panic!("seed {seed} round {round}: {error}"),
-        }
-        disk.restart(&mut random);
-        if random.below(3) == 0 {
-            disk.power_failure(&mut random);
         }
     }
 }
@@ -350,9 +287,17 @@ fn a_cut_is_still_made_after_recovery_failed_at_any_step() {
     }
 }
 
-proptest! {
-    #[test]
-    fn no_confirmed_batch_is_lost_to_crashes_and_disk_errors(seed in any::<u64>()) {
-        run(seed);
+#[test]
+fn a_cut_that_the_caller_could_not_record_is_not_made() {
+    for seed in 0..SEEDS {
+        let (disk, written) = with_a_torn_batch();
+        let torn = disk.cached(path());
+        let operations = disk.operations();
+        let refused = Log::open_on(&disk, path(), HEADER, |_| Err(ErrorKind::Other.into()));
+        assert!(matches!(refused, Err(Error::Io(_))));
+        assert_eq!(disk.operations(), operations);
+        assert_eq!(disk.cached(path()), torn);
+        disk.power_failure(&mut Random::new(seed));
+        assert_eq!(read(&open(&disk).unwrap()), written, "seed {seed}");
     }
 }

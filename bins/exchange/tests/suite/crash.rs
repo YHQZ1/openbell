@@ -172,7 +172,7 @@ impl World {
         exchange.kill();
 
         let rebuilt = rebuild(&home.log(), home.day);
-        assert_eq!(rebuilt.commands.len() as u64, replayed);
+        assert_eq!((rebuilt.commands.len() - rebuilt.opening) as u64, replayed);
         assert_nothing_made_or_lost(&rebuilt.engine);
         assert_same_books(&rebuilt.engine, &rebuilt.feed);
         assert!(rebuilt.feed.starts_with(&self.feed));

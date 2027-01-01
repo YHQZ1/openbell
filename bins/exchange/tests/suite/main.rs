@@ -8,3 +8,6 @@ mod failures;
 mod hostile;
 mod restart;
 mod trading;
+mod upgrade;
+#[path = "../../../../crates/sequencer/tests/bytes/mod.rs"]
+mod version_one;

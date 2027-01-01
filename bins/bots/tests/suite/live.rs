@@ -339,10 +339,13 @@ fn two_different_orders_under_one_number_fail_the_check() {
     for (command, sound) in [(5, true), (5, true), (6, false)] {
         let mut bytes = Vec::new();
         cancel_then_replace(command).encode(&mut bytes);
-        log.append(&[Entry {
-            time: 0,
-            bytes: &bytes,
-        }])
+        log.append(
+            1,
+            &[Entry {
+                time: 0,
+                bytes: &bytes,
+            }],
+        )
         .unwrap();
         drop(log);
         let checked = check(&path, 20_270_101, &Heard::default());

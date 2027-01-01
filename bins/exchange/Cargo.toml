@@ -16,6 +16,7 @@ serde_json = "1.0.158"
 sha2 = "0.10.9"
 
 [dev-dependencies]
+crc32fast = "1.5.0"
 openbell-replay.workspace = true
 tempfile = "3.27.0"
 
