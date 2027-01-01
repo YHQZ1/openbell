@@ -164,15 +164,6 @@ impl Raft {
         matches!(&self.role, Role::Leader(leadership) if leadership.announced)
     }
 
-    #[must_use]
-    pub fn leader(&self) -> Option<Id> {
-        match self.role {
-            Role::Leader(_) => Some(self.id),
-            Role::Follower => self.following.leader,
-            Role::Candidate(_) => None,
-        }
-    }
-
     pub(crate) fn is_sure(&self) -> bool {
         !self.ballot.unsure && self.disk.saved >= self.disk.sure_after
     }

@@ -3,7 +3,6 @@ use crate::node::{Raft, Role};
 
 #[derive(Debug)]
 pub(crate) struct Following {
-    pub(crate) leader: Option<Id>,
     pub(crate) heard_at: Option<u64>,
     matched: u64,
     leader_committed: u64,
@@ -15,7 +14,6 @@ pub(crate) struct Following {
 impl Following {
     pub(crate) fn new(nonce: u64) -> Self {
         Self {
-            leader: None,
             heard_at: None,
             matched: 0,
             leader_committed: 0,
@@ -51,7 +49,6 @@ impl Raft {
             return;
         }
         self.role = Role::Follower;
-        self.following.leader = Some(from);
         self.following.heard_at = Some(self.now);
         self.wait_again();
 

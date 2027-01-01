@@ -31,7 +31,6 @@ impl Raft {
             number: candidacy,
             votes,
         });
-        self.following.leader = None;
         self.wait_again();
         for to in self.id.others() {
             let message = Message::AskVote {

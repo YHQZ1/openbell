@@ -18,8 +18,8 @@ pub use log::Log;
 pub use message::{Action, Append, Appended, Ballot, Batch, Id, Mark, Message, Proof, Source};
 pub use node::Raft;
 
-pub const HEARTBEAT: u64 = 50;
-pub const SHORTEST_WAIT: u64 = 300;
-pub const LONGEST_WAIT: u64 = 600;
+pub(crate) const HEARTBEAT: u64 = 50;
+pub(crate) const SHORTEST_WAIT: u64 = 300;
+pub(crate) const LONGEST_WAIT: u64 = 600;
 pub const LEADER_PATIENCE: u64 = 600;
-pub const MOST_IN_FLIGHT: usize = 8;
+pub(crate) const MOST_IN_FLIGHT: usize = 8;
