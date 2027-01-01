@@ -87,6 +87,33 @@ The tests that start the real exchange, in `bins/bots/tests/suite/live.rs`, `loa
 
 Most of what matters is tested without a network. `simulation.rs` connects the bot code to the engine directly, delays replies and orders by random amounts, and fails if the engine ever refuses an order. It found that a cheaper, larger replacement could be refused, which is now a test in `portfolio.rs`.
 
+## Tests for the web service
+
+`bins/web/tests/suite/` runs the service inside the test, with three stand-ins: a pretend GitHub, a pretend exchange that speaks the door and the feed and runs the real engine, and a Postgres server of its own.
+
+**Postgres is needed to run the tests.** They look for `initdb` and `pg_ctl` in the usual Homebrew and Linux folders and on the `PATH`. Each test program starts one server in a temporary folder, reached only by a Unix socket, gives every test its own database, and removes the folder when it ends. No server that is already running is touched.
+
+| File | What it checks |
+|---|---|
+| `login.rs` | The whole login, a wrong, missing or reused state, a refusal, expiry, logout and the limit on people |
+| `trading.rs` | Each kind of order, the same click again, cancels, and what pages hear |
+| `security.rs` | One person trying every request with another's ids, other origins, and what is stored |
+| `keys.rs` | Making, replacing and switching off a key, and a bot using it |
+| `away.rs` | The exchange gone, silent, holding an order, losing it, and a new trading day |
+| `portfolio.rs` | 10,000 random trades, each portfolio compared with the engine's balances |
+| `units.rs` | Prices, the rate limit and the settings file |
+| `crash.rs` | The real program, killed at random moments while clicks are sent and sent again |
+
+`crash.rs` checks that every click was carried out exactly once, and that nothing secret is in the logs. It kills 8 times. For a longer run, and to repeat one with the seed it printed:
+
+```bash
+OPENBELL_CRASH_ROUNDS=200 cargo test --release -p openbell-web --test suite killing -- --nocapture
+```
+
+Set `OPENBELL_CRASH_SEED` to reuse a seed.
+
+**What they do not show:** that the real GitHub and the real exchange behave as the stand-ins do, or how a real browser treats the cookies.
+
 ## The matching engine
 
 The engine is compared with a second one in `crates/engine/tests/suite/reference.rs`. It is written from the design, keeps one plain list of orders and works out what is set aside by adding them up. After every command the two must give the same events, balances and books. The same run also checks that cash and shares add up to the deposits, that every order is accounted for, that a second engine fed the encoded commands has the same fingerprint, and that the stage 1 replay rebuilds the same books from the feed.

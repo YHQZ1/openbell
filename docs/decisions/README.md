@@ -9,5 +9,6 @@ One page for each choice that would be costly to reverse. If a decision changes,
 | 3 | [No Kafka, Redis or Kubernetes](0003-no-kafka-redis-kubernetes.md) | Accepted |
 | 4 | [Raft inside the log, not etcd](0004-raft-not-etcd.md) | Accepted |
 | 5 | [The log stores inputs, not results](0005-log-inputs.md) | Accepted |
+| 6 | [The exchange's stream is the only record of trading](0006-exchange-stream-is-the-record.md) | Accepted |
 
 Each page covers the situation, the choice, what we give up, and what would change our mind.
