@@ -740,10 +740,15 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "flate2",
+ "openbell-book",
+ "openbell-client",
+ "openbell-engine",
  "openbell-protocol",
  "openbell-replay",
+ "openbell-sequencer",
  "serde",
  "serde_json",
+ "tempfile",
  "tokio",
  "tungstenite",
 ]

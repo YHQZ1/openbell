@@ -1,4 +1,5 @@
 use std::ffi::OsStr;
+use std::net::{Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
 
 use crate::viewer::Start;
@@ -10,6 +11,34 @@ pub struct Arguments {
     pub path: PathBuf,
     pub start: Start,
     pub port: u16,
+}
+
+const FEED_PORT: u16 = 7901;
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct LiveArguments {
+    pub config: PathBuf,
+    pub feed: SocketAddr,
+    pub port: u16,
+}
+
+pub fn parse_live_arguments(mut words: impl Iterator<Item = String>) -> Option<LiveArguments> {
+    let mut config = None;
+    let mut feed = SocketAddr::from((Ipv4Addr::LOCALHOST, FEED_PORT));
+    let mut port = DEFAULT_PORT;
+    while let Some(word) = words.next() {
+        match word.as_str() {
+            "--config" => config = Some(PathBuf::from(words.next()?)),
+            "--feed" => feed = words.next()?.parse().ok()?,
+            "--port" => port = words.next()?.parse().ok()?,
+            _ => return None,
+        }
+    }
+    Some(LiveArguments {
+        config: config?,
+        feed,
+        port,
+    })
 }
 
 pub fn parse_arguments(mut words: impl Iterator<Item = String>) -> Option<Arguments> {

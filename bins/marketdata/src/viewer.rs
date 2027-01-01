@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::io::{self, Read};
 use std::time::Duration;
 
+use openbell_book::Book;
 use openbell_protocol::itch::{Body, Side};
 use openbell_replay::Trade;
 
@@ -15,8 +16,8 @@ pub const MESSAGES_PER_TICK: usize = 200_000;
 pub const TAPE: usize = 50;
 pub const PENDING_SAMPLES: usize = 4_096;
 
-const SAMPLE_NANOS: u64 = 500_000_000;
-const NANOS_PER_MILLI: u64 = 1_000_000;
+pub(crate) const SAMPLE_NANOS: u64 = 500_000_000;
+pub(crate) const NANOS_PER_MILLI: u64 = 1_000_000;
 const PENDING_ERRORS: usize = 8;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -51,11 +52,13 @@ pub enum Start {
     At(u64),
 }
 
+pub(crate) type Depth = (Vec<LevelPair>, Vec<LevelPair>);
+
 #[derive(Default)]
-struct Volume {
-    bought: u64,
-    sold: u64,
-    hidden: u64,
+pub(crate) struct Volume {
+    pub(crate) bought: u64,
+    pub(crate) sold: u64,
+    pub(crate) hidden: u64,
 }
 
 pub struct Viewer<O, R> {
@@ -318,13 +321,7 @@ where
 
     fn record(&mut self, locate: u16, time: u64, trade: Trade) {
         self.next_trade += 1;
-        let row = TradeRow {
-            id: self.next_trade,
-            time: time / NANOS_PER_MILLI,
-            price: trade.price.0,
-            shares: trade.shares,
-            taker: trade.taker.map(Into::into),
-        };
+        let row = trade_row(self.next_trade, time, trade);
         let index = usize::from(locate);
         if index >= self.tapes.len() {
             self.tapes.resize_with(index + 1, VecDeque::new);
@@ -369,23 +366,34 @@ where
         tape.front().map(|trade| trade.price)
     }
 
-    fn depth(&self) -> (Vec<LevelPair>, Vec<LevelPair>) {
-        let book = self
-            .selected
-            .as_ref()
-            .and_then(|&(_, locate)| self.replay.market().book(locate));
-        let side = |side| {
-            book.into_iter()
-                .flat_map(|book| book.depth(side))
-                .take(DEPTH)
-                .map(|level| (level.price.0, level.shares))
-                .collect()
-        };
-        (side(Side::Buy), side(Side::Sell))
+    fn depth(&self) -> Depth {
+        let selected = self.selected.as_ref();
+        depth(selected.and_then(|&(_, locate)| self.replay.market().book(locate)))
     }
 }
 
-fn push_newest(trades: &mut VecDeque<TradeRow>, row: TradeRow) {
+pub(crate) fn depth(book: Option<&Book>) -> Depth {
+    let side = |side| {
+        book.into_iter()
+            .flat_map(|book| book.depth(side))
+            .take(DEPTH)
+            .map(|level| (level.price.0, level.shares))
+            .collect()
+    };
+    (side(Side::Buy), side(Side::Sell))
+}
+
+pub(crate) fn trade_row(id: u64, time: u64, trade: Trade) -> TradeRow {
+    TradeRow {
+        id,
+        time: time / NANOS_PER_MILLI,
+        price: trade.price.0,
+        shares: trade.shares,
+        taker: trade.taker.map(Into::into),
+    }
+}
+
+pub(crate) fn push_newest(trades: &mut VecDeque<TradeRow>, row: TradeRow) {
     trades.truncate(TAPE - 1);
     trades.push_front(row);
 }
