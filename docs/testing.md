@@ -47,6 +47,26 @@ A test is added together with the code it covers, never as an empty placeholder.
 | **Load** | How does it behave under heavy traffic? | `bins/bots`, `benches/` in each crate | [Order book and replay benchmarks](benchmarks.md) | Full load in stage 2 |
 | **Crash and chaos** | Is anything lost when machines fail? | `crates/sim`, `tests/` | None | Stage 3 |
 
+## Coverage
+
+Coverage lists the lines that no test runs. It is measured on every pull request and shown in the summary of the `coverage` job for Rust, and of the `web` workflow for the terminal.
+
+**It does not show that a line is tested.** A line can run in a test that never looks at the result. So we use it to find what we forgot, and no build fails on a percentage. Planting bugs in review shows whether the tests would notice a mistake.
+
+For the terminal, with a page to browse in `web/coverage/index.html`:
+
+```bash
+pnpm --dir web coverage
+```
+
+For Rust, which needs [cargo-llvm-cov](https://github.com/taiki-e/cargo-llvm-cov) installed:
+
+```bash
+cargo llvm-cov --workspace --html
+```
+
+The code that connects to a real browser (`main.tsx`, `browserSocket.ts`, `browserFrames.ts` and part of `Charts.tsx`) is not covered. It is checked by opening the terminal.
+
 ## Fuzzing
 
 Fuzzing feeds a parser generated input and keeps the inputs that reach new code.

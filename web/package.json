@@ -10,7 +10,8 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "check": "prettier --check . && eslint . --max-warnings 0 && tsc --noEmit && vitest run"
+    "check": "prettier --check . && eslint . --max-warnings 0 && tsc --noEmit && vitest run",
+    "coverage": "vitest run --coverage"
   },
   "dependencies": {
     "react": "19.3.1",
@@ -21,8 +22,10 @@
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.4.0",
+    "@vitest/coverage-v8": "^5.1.2",
     "eslint": "^10.17.0",
     "eslint-plugin-react-hooks": "^7.1.1",
+    "happy-dom": "^21.0.4",
     "prettier": "^3.10.3",
     "typescript": "~6.0.3",
     "typescript-eslint": "^8.79.0",

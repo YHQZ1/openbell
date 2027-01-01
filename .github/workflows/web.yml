@@ -24,4 +24,14 @@ jobs:
           node-version: 24
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
+      - shell: bash
+        run: |
+          {
+            echo '## Terminal coverage'
+            echo '```'
+            pnpm coverage
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+        env:
+          NO_COLOR: 1
       - run: pnpm build
