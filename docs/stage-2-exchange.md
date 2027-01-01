@@ -183,7 +183,7 @@ The engine may not read the clock, use random numbers or depend on the order of 
 
 The feed is ITCH over SoupBinTCP. That reuses what we already have and cannot lose messages. Multicast comes in stage 4, when it starts to matter.
 
-**Second part: people.** A landing page, login with GitHub, buying and selling in the terminal, a portfolio page, and keys for your own bots. Watching never needs a login. This part gets its own short design first, because it adds user accounts and a database.
+**Second part: people.** A landing page, login with GitHub, buying and selling in the terminal, a portfolio page, and keys for your own bots. Watching never needs a login. It has [its own design](stage-2-people.md), because it adds user accounts and a database.
 
 ## Choices made
 
