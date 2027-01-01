@@ -174,12 +174,14 @@ Anything sent that depends on a save waits for that save to finish. `raft` keeps
 
 ### When an unsure machine counts again
 
-A machine that lost its disk has also forgotten its term, so a delayed message from a leader long gone would look current to it. It becomes sure only when its log reaches the end of a leader's log, including the empty message of that leader's own term, and one of these is true:
+A machine that lost its disk has also forgotten its term, so a delayed message from a leader long gone would look current to it. It becomes sure only when its log reaches the end of a leader's log, including the empty message of that leader's own term, and both of these are true:
 
-- It voted for that leader itself since it became unsure.
-- It sent a fresh random number, and the leader returned it after hearing, since then and in the same term, from the third machine, which must be sure.
+- It sent a fresh random number, and the leader returned it after hearing, since then and in the same term, from the third machine.
+- The third machine is sure, or this machine voted for that leader itself since it became unsure.
 
 It saves the new ballot before it counts. A brand new machine is unsure too, so three new machines start through the "all three present" exception. In that exception, a candidate needs all three votes.
+
+The design first let the vote alone be enough. Building it showed that a delayed request for a vote could then do the same harm as a delayed message from a leader. That gap and two smaller ones are in [the Raft page](raft.md#where-the-design-needed-more), each with a test.
 
 ## Order of work
 

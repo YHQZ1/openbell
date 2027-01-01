@@ -45,7 +45,7 @@ A test is added together with the code it covers, never as an empty placeholder.
 | **Replay** | Same input, same result? | `tests/` in `bins/replay` and `crates/engine` | State hash and engine fingerprint, each with a value pinned. A [full day](stage-1-replay.md#the-full-day), run by hand | Every change to the book or the parser |
 | **End-to-end** | Does an order travel through the whole system? | `tests/` in each program | A recorded file through the real service to a WebSocket client, orders through the real exchange, and bots trading on it | The terminal on our exchange |
 | **Load** | How does it behave under heavy traffic? | `bins/bots`, `benches/` in each crate | [Order book and replay benchmarks](benchmarks.md), and [the exchange under load](benchmarks.md#the-exchange-under-load) | Linux in stage 4 |
-| **Crash and chaos** | Is anything lost when machines fail? | `crates/sim`, `tests/` | [The log](#crash-tests-for-the-log) and [the exchange](#crash-tests-for-the-exchange) | Stage 3 |
+| **Crash and chaos** | Is anything lost when machines fail? | `crates/sim`, `tests/` | [The log](#crash-tests-for-the-log), [the exchange](#crash-tests-for-the-exchange), and [three simulated machines](raft.md#the-simulator) | Three real programs |
 
 ## Crash tests for the log
 

@@ -2,9 +2,9 @@
 
 Last updated: 2 January 2027
 
-**Now:** stage 2 of 5, [a working exchange](stage-2-exchange.md). Stage 1 is finished.
+**Now:** stage 3 of 5, [unkillable](stage-3-unkillable.md). Stages 1 and 2 are finished.
 
-**Next:** [stage 3](stage-3-unkillable.md), approved. First the simulator with the Raft rules, and version 2 of the log file, at the same time.
+**Next:** version 2 of the log file, then joining the Raft rules and the log into an exchange that runs on three machines.
 
 ## Stage 1
 
@@ -30,6 +30,16 @@ Last updated: 2 January 2027
 - [x] Bots and the first load test
 - [x] Our own feed in the terminal
 - [x] Login and trading for people
+
+## Stage 3
+
+- [x] Design, approved by the owner
+- [x] [Raft rules and the crash simulator](raft.md)
+- [ ] Log file, version 2
+- [ ] Three programs that replicate one exchange
+- [ ] Clients that find the leader
+- [ ] Killing real leaders under load
+- [ ] The page that shows the three machines
 
 ## Open questions
 
@@ -83,3 +93,5 @@ Last updated: 2 January 2027
 **2 January 2027.** Stage 2 is finished. The owner bought 200 shares in the browser, in two fills, and the portfolio was right to the cent. Every bug from version one that belongs to stage 2 now has a [named test](lessons-from-v1.md). One was missing: an order whose cost wraps around to zero in 32 bits.
 
 **2 January 2027.** Published [v0.2.0](https://github.com/YHQZ1/openbell/releases/tag/v0.2.0), the end of stage 2. The owner approved the [design for stage 3](stage-3-unkillable.md) with all four choices as recommended.
+
+**2 January 2027.** Built the [Raft rules and the crash simulator](raft.md). A million simulated runs pass on the worker's final code, and every well-known mistake planted in it is caught. It found three gaps in the design, now closed. Review planted 24 more bugs. 15 got past the tests and 150,000 runs each: 14 now have direct tests, and one showed a line that was not needed. Nothing uses the rules yet.

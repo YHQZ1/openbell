@@ -1,0 +1,16 @@
+[package]
+name = "openbell-sim"
+description = "Three machines, their disks, the network and clients in one thread, decided by one seed"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+openbell-engine.workspace = true
+openbell-protocol.workspace = true
+openbell-raft.workspace = true
+
+[lints]
+workspace = true
