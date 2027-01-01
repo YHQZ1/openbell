@@ -15,6 +15,16 @@ use tempfile::TempDir;
 use crate::support::{MARKET, config, exchange_program, plan};
 
 const PATIENCE: Duration = Duration::from_secs(60);
+const DAY: u32 = 20_270_104;
+const NOON: &str = "20270104T120000";
+
+struct StopWhenDropped<'a>(&'a AtomicBool);
+
+impl Drop for StopWhenDropped<'_> {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
+}
 
 struct Market {
     folder: TempDir,
@@ -48,20 +58,28 @@ impl Market {
     }
 
     fn log(&self) -> PathBuf {
-        self.folder.path().join("exchange.log")
+        self.log_of(DAY)
+    }
+
+    fn log_of(&self, day: u32) -> PathBuf {
+        self.folder.path().join(format!("{day}.log"))
     }
 
     fn logged(&self) -> u64 {
         std::fs::metadata(self.log()).map_or(0, |file| file.len())
     }
 
-    fn start(&self, day: Option<u32>) -> Exchange {
+    fn start(&self) -> Exchange {
+        self.start_at(NOON)
+    }
+
+    fn start_at(&self, now: &str) -> Exchange {
         Exchange::start(
             exchange_program(),
             &self.folder.path().join("exchange.json"),
-            &self.log(),
+            self.folder.path(),
             self.ports,
-            day,
+            Some(now),
         )
         .unwrap()
     }
@@ -97,8 +115,9 @@ impl Market {
                 let outcome = run(team, &options, &stop, &mut report);
                 (outcome, String::from_utf8(report).unwrap())
             });
+            let stopping = StopWhenDropped(&stop);
             meanwhile();
-            stop.store(true, Ordering::SeqCst);
+            drop(stopping);
             bots.join().unwrap()
         })
     }
@@ -138,7 +157,7 @@ impl Market {
         }
         let heard = self.heard(&exchange, outcome);
         exchange.stop();
-        check(&self.log(), exchange.day, &heard).unwrap();
+        check(&exchange.log, exchange.day, &heard).unwrap();
         heard
     }
 }
@@ -146,7 +165,7 @@ impl Market {
 #[test]
 fn bots_trade_with_each_other_on_the_real_exchange() {
     let market = Market::new();
-    let exchange = market.start(None);
+    let exchange = market.start();
     let (outcome, report) = market.trade_while(|| thread::sleep(Duration::from_secs(4)));
     let outcome = outcome.unwrap();
     let health = &outcome.health;
@@ -184,15 +203,14 @@ fn bots_trade_with_each_other_on_the_real_exchange() {
 #[test]
 fn bots_carry_on_after_the_exchange_is_killed_and_restarted() {
     let market = Market::new();
-    let mut exchange = market.start(None);
-    let day = exchange.day;
+    let mut exchange = market.start();
     let mut restarted = None;
     let (outcome, _report) = market.trade_while(|| {
         market.wait_for_log(40_000);
         exchange.stop();
         thread::sleep(Duration::from_millis(700));
         let before = market.logged();
-        restarted = Some(market.start(Some(day)));
+        restarted = Some(market.start());
         market.wait_for_log(before + 40_000);
     });
     let outcome = outcome.unwrap();
@@ -201,9 +219,29 @@ fn bots_carry_on_after_the_exchange_is_killed_and_restarted() {
 }
 
 #[test]
+fn bots_carry_on_into_the_next_trading_day() {
+    let market = Market::new();
+    let mut exchange = market.start_at("20270104T235954");
+    let next = market.log_of(DAY + 1);
+    let (outcome, report) = market.trade_while(|| {
+        market.wait_for_log(20_000);
+        let started = Instant::now();
+        while std::fs::metadata(&next).map_or(0, |file| file.len()) < 40_000 {
+            assert!(started.elapsed() < PATIENCE, "no trading on the next day");
+            thread::sleep(Duration::from_millis(20));
+        }
+    });
+    let outcome = outcome.unwrap();
+    assert!(outcome.health.logins >= 16, "{report}{}", outcome.health);
+    exchange.day = DAY + 1;
+    exchange.log = next;
+    market.assert_sound(exchange, &outcome);
+}
+
+#[test]
 fn bots_started_again_pick_up_their_orders_and_money() {
     let market = Market::new();
-    let exchange = market.start(None);
+    let exchange = market.start();
     let (first, _) = market.trade_while(|| market.wait_for_log(40_000));
     let first = first.unwrap();
     let before = market.logged();
@@ -216,13 +254,13 @@ fn bots_started_again_pick_up_their_orders_and_money() {
 #[test]
 fn bots_stop_when_the_exchange_has_forgotten_what_they_heard() {
     let market = Market::new();
-    let mut exchange = market.start(None);
+    let mut exchange = market.start();
     let mut restarted = None;
     let (outcome, _) = market.trade_while(|| {
         market.wait_for_log(20_000);
         exchange.stop();
         std::fs::remove_file(market.log()).unwrap();
-        restarted = Some(market.start(None));
+        restarted = Some(market.start());
         thread::sleep(Duration::from_secs(3));
     });
     let error = outcome.unwrap_err().to_string();
@@ -232,7 +270,7 @@ fn bots_stop_when_the_exchange_has_forgotten_what_they_heard() {
 #[test]
 fn bots_with_a_wrong_password_stop_and_say_so() {
     let mut market = Market::new();
-    let _exchange = market.start(None);
+    let _exchange = market.start();
     market.config.accounts[0].password = "not-it".into();
     let (outcome, _) = market.trade_while(|| thread::sleep(Duration::from_secs(1)));
     let error = outcome.unwrap_err().to_string();
@@ -259,7 +297,7 @@ fn the_program_prepares_a_config_and_trades_for_as_long_as_asked() {
     };
     assert!(bots(&["prepare"]).status.success());
     assert!(!bots(&["prepare"]).status.success());
-    let _exchange = market.start(None);
+    let _exchange = market.start();
     let started = Instant::now();
     let output = bots(&[
         "run",

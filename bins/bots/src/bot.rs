@@ -12,6 +12,7 @@ pub enum Strategy {
 
 pub struct Bot {
     pub portfolio: Portfolio,
+    opening: Portfolio,
     strategy: Strategy,
 }
 
@@ -19,9 +20,14 @@ impl Bot {
     #[must_use]
     pub fn new(portfolio: Portfolio, strategy: Strategy) -> Self {
         Self {
+            opening: portfolio.clone(),
             portfolio,
             strategy,
         }
+    }
+
+    pub fn new_day(&mut self) {
+        self.portfolio.clone_from(&self.opening);
     }
 
     pub fn step(&mut self, view: &View) -> Vec<Inbound> {

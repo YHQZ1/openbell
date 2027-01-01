@@ -18,9 +18,18 @@ pub struct View {
     locates: BTreeMap<Symbol, u16>,
     last: BTreeMap<u16, u64>,
     trades: u64,
+    refused_before: u64,
 }
 
 impl View {
+    pub fn new_day(&mut self) {
+        *self = Self {
+            trades: self.trades,
+            refused_before: self.refused(),
+            ..Self::default()
+        };
+    }
+
     pub fn apply(&mut self, message: &Message) {
         if let Body::StockDirectory { symbol, .. } = message.body {
             self.locates.insert(symbol, message.locate);
@@ -64,6 +73,7 @@ impl View {
             .refused
             .values()
             .map(|refused| refused.count)
-            .sum()
+            .sum::<u64>()
+            + self.refused_before
     }
 }
