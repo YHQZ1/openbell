@@ -1,14 +1,31 @@
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
-use openbell_protocol::itch::{Body, Message, ParseError, Side, message_len, parse};
+use openbell_protocol::itch::{Body, EncodeError, Message, ParseError, Side, message_len, parse};
 
 fuzz_target!(|input: &[u8]| {
     match parse(input) {
-        Ok(message) => check_message(input, &message),
+        Ok(message) => {
+            check_message(input, &message);
+            check_encoding(&message);
+        }
         Err(error) => check_error(input, error),
     }
 });
+
+fn check_encoding(message: &Message) {
+    let mut encoded = Vec::new();
+    match message.encode(&mut encoded) {
+        Ok(()) => assert_eq!(parse(&encoded), Ok(*message)),
+        Err(error) => {
+            assert_eq!(error, EncodeError::NotPublished);
+            assert!(matches!(
+                message.body,
+                Body::HiddenTrade { .. } | Body::Other { .. }
+            ));
+        }
+    }
+}
 
 fn check_message(input: &[u8], message: &Message) {
     let kind = input[0];

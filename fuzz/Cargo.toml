@@ -26,4 +26,25 @@ test = false
 doc = false
 bench = false
 
+[[bin]]
+name = "ouch_inbound"
+path = "fuzz_targets/ouch_inbound.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "ouch_outbound"
+path = "fuzz_targets/ouch_outbound.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "soup"
+path = "fuzz_targets/soup.rs"
+test = false
+doc = false
+bench = false
+
 [workspace]
