@@ -1,6 +1,6 @@
 use openbell_book::{BookError, Order};
 use openbell_protocol::itch::{Body, Message, Price, Side, Symbol};
-use openbell_replay::{Market, Place, Refusal, Refused, Tally};
+use openbell_replay::{Market, Place, Refusal, Refused, Tally, Trade};
 
 const APPLE: u16 = 1;
 const MICRO: u16 = 2;
@@ -465,4 +465,84 @@ fn stocks_are_listed_by_number_across_the_whole_range_however_they_arrive() {
     assert_eq!(market.symbol(900), Some(Symbol(*b"MIDDLE  ")));
     assert_eq!(market.symbol(0), None);
     assert_eq!(market.symbol(901), None);
+}
+
+fn printed(locate: u16, order: u64, shares: u32, price: u32, printable: bool) -> Message {
+    at(
+        locate,
+        0,
+        Body::OrderExecuted {
+            order,
+            shares,
+            match_number: 1,
+            price: Some(Price(price)),
+            printable,
+        },
+    )
+}
+
+fn trade(price: u32, shares: u32, taker: Option<Side>) -> Option<Trade> {
+    Some(Trade {
+        price: Price(price),
+        shares,
+        taker,
+    })
+}
+
+#[test]
+fn an_execution_is_a_trade_taken_by_the_opposite_side() {
+    let mut market = market(&[
+        add(APPLE, 1, Side::Buy, 100, 500),
+        add(APPLE, 2, Side::Sell, 100, 600),
+    ]);
+
+    assert_eq!(
+        market.apply(&execute(APPLE, 1, 100)),
+        trade(500, 100, Some(Side::Sell))
+    );
+    assert_eq!(
+        market.apply(&execute(APPLE, 2, 40)),
+        trade(600, 40, Some(Side::Buy))
+    );
+    assert_eq!(
+        market.apply(&printed(APPLE, 2, 10, 590, true)),
+        trade(590, 10, Some(Side::Buy))
+    );
+}
+
+#[test]
+fn a_non_printable_execution_changes_the_book_but_is_not_a_trade() {
+    let mut market = market(&[add(APPLE, 1, Side::Buy, 100, 500)]);
+
+    assert_eq!(market.apply(&printed(APPLE, 1, 30, 500, false)), None);
+    assert_eq!(waiting(&market), vec![(APPLE, 1, Side::Buy, 500, 70)]);
+}
+
+#[test]
+fn a_hidden_trade_has_no_known_taker_and_leaves_the_book_alone() {
+    let mut market = market(&[add(APPLE, 1, Side::Buy, 100, 500)]);
+    let before = market.fingerprint();
+
+    let hidden = at(
+        APPLE,
+        0,
+        Body::HiddenTrade {
+            shares: 25,
+            symbol: Symbol(*b"AAPL    "),
+            price: Price(505),
+            match_number: 1,
+        },
+    );
+    assert_eq!(market.apply(&hidden), trade(505, 25, None));
+    assert_eq!(market.fingerprint(), before);
+}
+
+#[test]
+fn a_refused_execution_is_not_a_trade() {
+    let mut market = market(&[add(APPLE, 1, Side::Buy, 100, 500)]);
+
+    assert_eq!(market.apply(&execute(APPLE, 1, 101)), None);
+    assert_eq!(market.apply(&execute(APPLE, 9, 1)), None);
+    assert_eq!(market.apply(&execute(MICRO, 9, 1)), None);
+    assert_eq!(market.stats().refused[&Refusal::UnknownOrder].count, 2);
 }

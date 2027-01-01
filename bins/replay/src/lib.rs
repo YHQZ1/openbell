@@ -2,7 +2,7 @@ use std::cmp::Ordering;
 use std::collections::BTreeMap;
 
 use openbell_book::{Book, BookError, Order};
-use openbell_protocol::itch::{Body, Message, Side, Symbol};
+use openbell_protocol::itch::{Body, Message, Price, Side, Symbol};
 
 const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
 const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
@@ -11,6 +11,13 @@ const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
 pub struct Place {
     pub locate: u16,
     pub time: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Trade {
+    pub price: Price,
+    pub shares: u32,
+    pub taker: Option<Side>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -75,7 +82,7 @@ pub struct Market {
 }
 
 impl Market {
-    pub fn apply(&mut self, message: &Message) {
+    pub fn apply(&mut self, message: &Message) -> Option<Trade> {
         let place = Place {
             locate: message.locate,
             time: message.timestamp,
@@ -100,7 +107,23 @@ impl Market {
                     })
                 });
             }
-            Body::OrderExecuted { order, shares, .. } => self.execute(place, order, shares),
+            Body::OrderExecuted {
+                order,
+                shares,
+                price,
+                printable,
+                ..
+            } => {
+                let trade = self.execute(place, order, shares, price);
+                return trade.filter(|_| printable);
+            }
+            Body::HiddenTrade { shares, price, .. } => {
+                return Some(Trade {
+                    price,
+                    shares,
+                    taker: None,
+                });
+            }
             Body::OrderCancelled { order, shares } => {
                 self.change(place, |book| book.reduce(order, shares));
             }
@@ -115,11 +138,22 @@ impl Market {
             } => {
                 self.change(place, |book| book.replace(old, new, shares, price));
             }
-            Body::SystemEvent { .. }
-            | Body::TradingAction { .. }
-            | Body::HiddenTrade { .. }
-            | Body::Other { .. } => {}
+            Body::SystemEvent { .. } | Body::TradingAction { .. } | Body::Other { .. } => {}
         }
+        None
+    }
+
+    #[must_use]
+    pub fn book(&self, locate: u16) -> Option<&Book> {
+        self.stocks
+            .get(usize::from(locate))
+            .map(|stock| &stock.book)
+    }
+
+    pub fn symbols(&self) -> impl Iterator<Item = (u16, Symbol)> {
+        (0..=u16::MAX)
+            .zip(&self.stocks)
+            .filter_map(|(locate, stock)| Some((locate, stock.symbol?)))
     }
 
     #[must_use]
@@ -165,22 +199,34 @@ impl Market {
         hash
     }
 
-    fn execute(&mut self, place: Place, order: u64, shares: u32) {
-        let first_in_line = self
-            .stocks
-            .get(usize::from(place.locate))
-            .is_some_and(|stock| {
-                [Side::Buy, Side::Sell]
-                    .into_iter()
-                    .filter_map(|side| stock.book.first(side))
-                    .any(|first| first.id == order)
-            });
-        if self.change(place, |book| book.reduce(order, shares)) {
-            self.stats.executions += 1;
-            if !first_in_line {
-                self.stats.out_of_turn.record(place);
-            }
+    fn execute(
+        &mut self,
+        place: Place,
+        order: u64,
+        shares: u32,
+        price: Option<Price>,
+    ) -> Option<Trade> {
+        let book = self.book(place.locate);
+        let resting = book.and_then(|book| book.get(order));
+        let first_in_line = [Side::Buy, Side::Sell]
+            .into_iter()
+            .filter_map(|side| book?.first(side))
+            .any(|first| first.id == order);
+        if !self.change(place, |book| book.reduce(order, shares)) {
+            return None;
         }
+        self.stats.executions += 1;
+        if !first_in_line {
+            self.stats.out_of_turn.record(place);
+        }
+        resting.map(|resting| Trade {
+            price: price.unwrap_or(resting.price),
+            shares,
+            taker: Some(match resting.side {
+                Side::Buy => Side::Sell,
+                Side::Sell => Side::Buy,
+            }),
+        })
     }
 
     fn change(

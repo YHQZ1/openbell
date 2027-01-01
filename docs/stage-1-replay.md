@@ -31,7 +31,7 @@ In the sample file, each message starts with a 2-byte length. I decoded the star
 1. **Parser** (`crates/protocol`): bytes in, typed messages out. No heap allocation, and bad input returns an error instead of crashing.
 2. **Order book** (`crates/book`): add, execute, cancel, delete, replace, plus best bid, best ask and depth.
 3. **Replay tool** (`bins/replay`): reads a `.gz` file as a stream, at full speed or at 1x, 10x or 100x.
-4. **Live view** (`web/`): pick a stock, see its depth, trades and price chart, with pause and speed controls. Updates are grouped about 60 times a second, because nobody can see more than that. The screen is built, on simulated data behind the `MarketSource` interface in [types.ts](../web/src/market/types.ts). A WebSocket source will replace the simulated one.
+4. **Live view** (`web/`): pick a stock, see its depth, trades and price chart, with pause and speed controls. Updates are grouped about 60 times a second, because nobody can see more than that. The screen is built, on simulated data behind the `MarketSource` interface in [types.ts](../web/src/market/types.ts). A WebSocket source reads recorded data through the [service below](#live-view-first-version).
 
 ### Order book design, first version
 
@@ -84,6 +84,47 @@ Stocks go in `locate` order, bids before asks, and each side in priority order. 
 **Why FNV-1a.** It is a few lines with no dependency, and it is fully defined, so it gives the same result on every machine and Rust version. The standard library's default hasher promises neither. Every record has the same length, so two different lists of orders never produce the same bytes. Two different byte streams can still share a hash. That is very unlikely by accident, but FNV is not secure against someone trying to cause it.
 
 The hash covers the final books only, not symbols, trades or the counts above.
+
+### Live view, first version
+
+**Status:** built in `bins/marketdata` and `web/`, January 2027. The [code guide](code-guide.md#the-market-data-service) walks through it. The messages are listed in [marketdata.md](marketdata.md).
+
+`bins/marketdata` plays a recorded file over a WebSocket, and the terminal reads it.
+
+```bash
+cargo run --release -p openbell-marketdata -- data/07302019-slice.gz --from 04:00
+```
+
+**Who can connect.** It listens on 127.0.0.1 only, because the licence of the sample data is unknown. A WebSocket is refused unless its `Origin` header is `localhost` or `127.0.0.1`, so a web page from elsewhere cannot read the data through your browser. At most 4 viewers are served at once.
+
+**One replay for each viewer.** Each connection reads the file itself, so pause, speed and restart affect only that viewer. The cost is one set of books per viewer.
+
+**Threads.** Replaying is CPU work, so each viewer gets an ordinary thread. tokio's async threads only move bytes to and from sockets.
+
+**Pacing.** Market time moves by the real time that passed, times the speed. One step never counts more than 100 ms of real time, and reads at most 200,000 messages. When the computer cannot keep up, the replay runs slower than asked and never jumps or builds up a debt.
+
+**Where it starts.** Without `--from`, it reads quickly up to the first order, so the list of stocks is there at once. With `--from HH:MM`, it reads quickly up to that time. Books are built on the way.
+
+**Slow browsers.** The thread builds a message only when the socket has room for one. Until then it keeps replaying, and holds at most the newest state, 50 new trades and 4,096 samples. Older ones are dropped, so the chart of a slow browser can have a gap. Nothing queues without limit.
+
+**Grouping.** At most about 60 updates a second, each with the newest book and everything since the last one.
+
+**History starts when a stock is picked.** Depth samples are taken only for the stock being watched, and not while fast-forwarding. Keeping them for every stock would cost hundreds of megabytes and a lot of CPU: one sample holds up to 64 price levels, and a day has thousands of stocks. So the charts start empty after switching stocks. The last 50 trades and the last price are kept for every stock, about 2 KB each, so the trade list is filled at once. With 65,536 stocks, the most a file can name, that is under 150 MB.
+
+**Trades.**
+
+| Message | Trade shown | Taker |
+|---|---|---|
+| `E` | At the waiting order's price | The opposite side to the waiting order |
+| `C`, printable | At the price in the message | The opposite side to the waiting order |
+| `C`, non-printable | None, and no volume, because it is reported again in bulk | |
+| `P` | At the price in the message. The book does not change | Unknown |
+
+`P` is a trade against a [hidden order](finance.md#orders). It is a real trade, so it counts towards volume and the last price. Its side field cannot be used: the ITCH specification says it has always been `B` since 2014. The bulk reports (`Q`) are not decoded yet, so auction trades, such as the opening, do not appear.
+
+**Missing values.** A recorded file has no company names and no previous close. The screen shows them as missing and does not invent them.
+
+**Depth heatmap on real prices.** US stocks are quoted in cents at $1 and above, and in hundredths of a cent below. One heatmap row covers as many of these steps as are needed to keep at most 160 rows, and adds up the shares inside it. The price range always covers the traded prices. Quotes more than 5% (or 100 steps) from the last trade are left off, so one far-off order does not flatten the chart. Before the first trade, every best quote is covered.
 
 ## Done when
 
