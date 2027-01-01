@@ -690,6 +690,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "openbell-engine"
+version = "0.1.0"
+dependencies = [
+ "openbell-book",
+ "openbell-protocol",
+ "openbell-replay",
+ "proptest",
+]
+
+[[package]]
 name = "openbell-marketdata"
 version = "0.1.0"
 dependencies = [

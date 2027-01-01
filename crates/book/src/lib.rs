@@ -3,6 +3,8 @@ use std::{fmt, iter, mem};
 
 use openbell_protocol::itch::{Price, Side};
 
+pub mod hash;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Order {
     pub id: u64,
