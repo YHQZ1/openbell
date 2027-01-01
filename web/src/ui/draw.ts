@@ -1,5 +1,6 @@
-import { DEPTH, TICK, type Sample, type Speed } from '../market/types';
+import type { Sample, Side, Speed } from '../market/types';
 import {
+  depthRows,
   heatStep,
   priceLabels,
   priceToY,
@@ -82,17 +83,18 @@ export function drawPrice(context: CanvasRenderingContext2D, scene: Scene): void
   context.lineJoin = 'round';
   context.beginPath();
   samples.forEach((sample, column) => {
+    if (sample.last === undefined) return;
     context.lineTo(columnX(scene, column), priceToY(sample.last, range, height));
   });
   context.stroke();
-  const latest = samples.at(-1);
-  const y = latest && priceToY(latest.last, range, height);
+  const last = samples.at(-1)?.last;
+  const y = last === undefined ? undefined : priceToY(last, range, height);
   axis(context, scene, height, y);
-  if (latest && y !== undefined) {
+  if (last !== undefined && y !== undefined) {
     context.fillStyle = COLORS.accent;
     context.fillRect(width - AXIS_WIDTH + 2, y - 8, AXIS_WIDTH - 2, 16);
     context.fillStyle = COLORS.background;
-    context.fillText(formatPrice(latest.last), width - AXIS_WIDTH + 8, y);
+    context.fillText(formatPrice(last), width - AXIS_WIDTH + 8, y);
   }
   crosshair(context, scene, height);
 }
@@ -104,18 +106,15 @@ function heatImage(image: ImageData, samples: readonly Sample[], range: PriceRan
     pixels.set(background, offset);
     pixels[offset + 3] = 255;
   }
-  const paint = (column: number, price: number, color: Rgb | undefined) => {
-    const row = (range.high - price) / TICK;
-    if (!color || row < 0 || row >= image.height) return;
-    pixels.set(color, (row * image.width + column) * 4);
+  const paint = (column: number, sample: Sample, side: Side, colors: readonly Rgb[]) => {
+    for (const [row, shares] of depthRows(sample, range, side)) {
+      const color = colors[heatStep(shares, HEAT_STEPS)];
+      if (color) pixels.set(color, (row * image.width + column) * 4);
+    }
   };
   samples.forEach((sample, column) => {
-    for (let distance = 0; distance < DEPTH; distance += 1) {
-      const bid = sample.bidShares[distance] ?? 0;
-      const ask = sample.askShares[distance] ?? 0;
-      paint(column, sample.bid - distance * TICK, BUY_RAMP[heatStep(bid, HEAT_STEPS)]);
-      paint(column, sample.ask + distance * TICK, SELL_RAMP[heatStep(ask, HEAT_STEPS)]);
-    }
+    paint(column, sample, 'buy', BUY_RAMP);
+    paint(column, sample, 'sell', SELL_RAMP);
   });
 }
 
@@ -143,8 +142,8 @@ export function drawHeat(
   context.strokeStyle = COLORS.background;
   context.lineWidth = 1;
   samples.forEach((sample, column) => {
-    const radius = tradeRadius(sample.bought + sample.sold, speed);
-    if (radius === 0) return;
+    const radius = tradeRadius(sample.bought + sample.sold + sample.hidden, speed);
+    if (radius === 0 || sample.last === undefined) return;
     context.beginPath();
     context.arc(columnX(scene, column), priceToY(sample.last, range, plotHeight), radius, 0, 7);
     context.fill();

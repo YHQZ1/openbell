@@ -1,9 +1,11 @@
+import { ladder } from './ladder';
 import type { Random } from './random';
 import { Ring } from './ring';
 import {
   DEPTH,
+  HISTORY,
   SAMPLE_MS,
-  TICK,
+  SHOWN_TRADES,
   type Book,
   type Level,
   type Sample,
@@ -11,14 +13,13 @@ import {
   type Trade,
 } from './types';
 
+export const TICK = 100;
 const TICKS = 6000;
 const CENTRE = TICKS / 2;
 const EDGE = 400;
 const ACTIVE = 48;
 const WALL = 9000;
-const HISTORY = 16_384;
 const SWEEP = 3;
-const TRADES = 60;
 
 export class SimulatedBook {
   readonly samples = new Ring<Sample>(HISTORY);
@@ -163,7 +164,7 @@ export class SimulatedBook {
     else this.sold += shares;
     this.trades.unshift({ id: this.nextTradeId, time, price: this.last, shares, taker });
     this.nextTradeId += 1;
-    if (this.trades.length > TRADES) this.trades.pop();
+    if (this.trades.length > SHOWN_TRADES) this.trades.pop();
   }
 
   private findBest(): void {
@@ -180,21 +181,15 @@ export class SimulatedBook {
   }
 
   private record(time: number): void {
-    const bidShares = new Int32Array(DEPTH);
-    const askShares = new Int32Array(DEPTH);
-    for (let distance = 0; distance < DEPTH; distance += 1) {
-      bidShares[distance] = this.sizeAt(this.bestBid - distance);
-      askShares[distance] = this.sizeAt(this.bestAsk + distance);
-    }
+    const book = this.book(DEPTH);
     this.samples.push({
       time,
-      bid: this.priceAt(this.bestBid),
-      ask: this.priceAt(this.bestAsk),
+      bids: ladder(book.bids),
+      asks: ladder(book.asks),
       last: this.last,
       bought: this.bought,
       sold: this.sold,
-      bidShares,
-      askShares,
+      hidden: 0,
     });
     this.bought = 0;
     this.sold = 0;

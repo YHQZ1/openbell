@@ -37,8 +37,13 @@ button {
   cursor: pointer;
 }
 
-button:hover {
+button:hover:enabled {
   border-color: var(--muted);
+}
+
+button:disabled {
+  cursor: default;
+  opacity: 0.45;
 }
 
 :focus-visible {
@@ -82,6 +87,7 @@ kbd {
 
 .terminal {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr) auto;
   height: 100%;
 }
@@ -89,8 +95,9 @@ kbd {
 .header,
 .transport {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 16px;
+  gap: 8px 16px;
   padding: 8px 12px;
   white-space: nowrap;
 }
@@ -132,6 +139,33 @@ kbd {
 
 .clock {
   font-size: 14px;
+}
+
+.connection::before {
+  content: '●';
+  margin-right: 5px;
+}
+
+.connection.live::before {
+  color: var(--buy);
+}
+
+.connection.connecting::before {
+  color: var(--muted);
+}
+
+.connection.disconnected {
+  color: var(--sell);
+}
+
+.notice {
+  overflow: hidden;
+  color: var(--accent);
+  text-overflow: ellipsis;
+}
+
+.notice:empty {
+  display: none;
 }
 
 main {
@@ -335,7 +369,7 @@ main {
 
 .day {
   display: flex;
-  flex: 1;
+  flex: 1 1 240px;
   gap: 12px;
   align-items: center;
 }
@@ -376,6 +410,8 @@ main {
 }
 
 .picker ul {
+  max-height: 55vh;
+  overflow: auto;
   margin: 8px 0;
   list-style: none;
 }
@@ -410,7 +446,6 @@ main {
 @media (max-width: 700px) {
   .header,
   .transport {
-    flex-wrap: wrap;
     gap: 8px;
   }
 
@@ -437,8 +472,21 @@ main {
     gap: 4px;
   }
 
-  .day {
+  .day,
+  .notice {
     flex-basis: 100%;
+  }
+
+  .market-time {
+    flex-wrap: wrap;
+  }
+
+  .market-time > .date {
+    display: inline;
+  }
+
+  .notice {
+    white-space: normal;
   }
 
   .spread {

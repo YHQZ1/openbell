@@ -1,4 +1,4 @@
-import type { Book, Level, Session } from '../market/types';
+import type { Book, Day, Level } from '../market/types';
 
 export interface BookRow extends Level {
   readonly fraction: number;
@@ -24,7 +24,7 @@ export function bookView(book: Book, rows: number): BookView {
   };
 }
 
-export function dayFraction(time: number, session: Session): number {
-  const fraction = (time - session.open) / (session.close - session.open);
+export function dayFraction(time: number, day: Day): number {
+  const fraction = (time - day.start) / (day.end - day.start);
   return Math.max(0, Math.min(1, fraction));
 }

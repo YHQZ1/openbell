@@ -1,0 +1,57 @@
+[
+  { "v": 1, "type": "hello", "date": "2019-07-30" },
+  { "v": 1, "type": "hello", "date": null },
+  { "v": 1, "type": "instruments", "symbols": ["AAPL", "MSFT"] },
+  {
+    "v": 1,
+    "type": "stock",
+    "symbol": "AAPL",
+    "trades": [
+      { "id": 2, "time": 14400800, "price": 2000000, "shares": 7, "taker": null },
+      { "id": 1, "time": 14400200, "price": 1999900, "shares": 40, "taker": "sell" }
+    ]
+  },
+  {
+    "v": 1,
+    "type": "update",
+    "time": 14401000,
+    "paused": false,
+    "speed": 10,
+    "seeking": false,
+    "ended": null,
+    "faults": 0,
+    "symbol": "AAPL",
+    "last": 2000000,
+    "bids": [[1999900, 60]],
+    "asks": [[2000100, 300]],
+    "trades": [{ "id": 3, "time": 14400900, "price": 2000100, "shares": 10, "taker": "buy" }],
+    "samples": [
+      {
+        "time": 14401000,
+        "bids": [[1999900, 60]],
+        "asks": [],
+        "last": null,
+        "bought": 10,
+        "sold": 40,
+        "hidden": 7
+      }
+    ]
+  },
+  {
+    "v": 1,
+    "type": "update",
+    "time": 0,
+    "paused": true,
+    "speed": 1,
+    "seeking": true,
+    "ended": "cut-off",
+    "faults": 3,
+    "symbol": null,
+    "last": null,
+    "bids": [],
+    "asks": [],
+    "trades": [],
+    "samples": []
+  },
+  { "v": 1, "type": "error", "code": "unknown-symbol", "message": "no stock has that symbol" }
+]

@@ -2,6 +2,7 @@ import { useCallback, useRef } from 'react';
 import type { MarketSource, MarketState, Side } from '../market/types';
 import { bookView, type BookRow } from '../view/book';
 import { formatPrice, formatShares } from '../view/format';
+import { MISSING } from '../view/status';
 import { setText } from './dom';
 import { useFrame } from './useMarket';
 
@@ -28,7 +29,7 @@ export function OrderBook({ source }: { readonly source: MarketSource }) {
       paint(asks.current?.children[index] as HTMLElement | undefined, view.asks[index]);
       paint(bids.current?.children[index] as HTMLElement | undefined, view.bids[index]);
     });
-    setText(spread.current, view.spread === undefined ? '' : formatPrice(view.spread));
+    setText(spread.current, view.spread === undefined ? MISSING : formatPrice(view.spread));
   }, []);
   useFrame(source, draw);
 

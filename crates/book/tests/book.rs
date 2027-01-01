@@ -195,3 +195,14 @@ fn refused_changes_leave_the_book_as_it_was() {
         "cannot remove 11 shares from order 1, which has 10"
     );
 }
+
+#[test]
+fn a_waiting_order_can_be_looked_up_by_number() {
+    let mut book = book(&[order(1, Side::Buy, 100, 10), order(2, Side::Sell, 200, 20)]);
+    book.reduce(2, 5).unwrap();
+    assert_eq!(book.get(2), Some(order(2, Side::Sell, 200, 15)));
+    book.delete(1).unwrap();
+    book.add(order(3, Side::Buy, 101, 30)).unwrap();
+    assert_eq!(book.get(1), None);
+    assert_eq!(book.get(3), Some(order(3, Side::Buy, 101, 30)));
+}

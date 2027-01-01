@@ -22,7 +22,11 @@ Terms are added as we build the part that needs them.
 
 **Round lot.** The standard trading unit for a stock, often 100 shares.
 
-**Hidden order.** An order that is not shown to the public. We see its trades but never see it waiting.
+**Hidden order.** An order that is not shown to the public. We see its trades but never see it waiting. The Nasdaq feed also does not say whether the buyer or the seller was the one waiting.
+
+**Tick.** The smallest step a price can be quoted in. For US stocks it is one cent at $1 and above, and one hundredth of a cent below $1.
+
+**Stub quote.** An order at a price nobody expects to trade at, such as selling at $199,999. It keeps a side of the book from being empty, and makes the spread look enormous.
 
 ## The order book
 
@@ -66,11 +70,19 @@ While an exchange is matching orders, its own book should show neither, because 
 
 **Volume.** How many shares traded.
 
+**Last price.** The price of the most recent trade. Before a stock has traded that day, there is none.
+
+**Previous close.** The price a stock ended the last trading day at. Daily change is measured from it. A recording of one day does not contain it.
+
 **Most orders never trade.** In the first 386,783 messages of one real day there were 70,132 new orders, 60,048 deletions and only 186 trades against visible orders. That was before normal trading hours, but it shows where the work is: adding and removing orders.
 
 ## The trading day
 
-**Pre-market.** Trading before the official open. Our sample slice covers only this.
+**Pre-market.** Trading before the official open. Our sample slice covers only this. Nasdaq takes orders from 4:00 in the morning.
+
+**Regular hours.** 9:30 in the morning to 4:00 in the afternoon, in New York.
+
+**After hours.** Trading after the close, until 8:00 in the evening. Before and after regular hours fewer people trade, so books are thin and spreads wide.
 
 **Opening bell.** The start of normal trading, 9:30 in the morning in New York. The project is named after it.
 

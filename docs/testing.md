@@ -38,12 +38,12 @@ A test is added together with the code it covers, never as an empty placeholder.
 | Kind | Question it answers | Where it lives | Now | Next |
 |---|---|---|---|---|
 | **Unit** | Does this small piece work? | Beside the code | Framing, order book | Every new crate |
-| **Integration** | Does a crate or program work from the outside? | `tests/` in each crate | Parser, order book, replay program | Every new crate |
+| **Integration** | Does a crate or program work from the outside? | `tests/` in each crate | Parser, order book, replay program, market data service | Every new crate |
 | **Property** | Does it hold for any input? | `tests/`, with `proptest` | Parser never panics, book matches a simple, slow version | Every new crate |
 | **Fuzz** | Can hostile input break it? | `fuzz/` | ITCH parser and frame reader | Every new decoder |
 | **Regression** | Did an old bug return? | Beside the related tests | Price priority, cancelled orders, partial fills in the book | Every bug we fix, plus each remaining bug in [lessons-from-v1](lessons-from-v1.md) |
 | **Replay** | Same input, same result? | `tests/` in `bins/replay` | State hash, with one value pinned | A full day, run locally |
-| **End-to-end** | Does an order travel through the whole system? | `tests/` at the root | None | Stage 2 |
+| **End-to-end** | Does an order travel through the whole system? | `tests/` at the root | A recorded file through the real service to a WebSocket client, in `bins/marketdata/tests/` | Orders, in stage 2 |
 | **Load** | How does it behave under heavy traffic? | `bins/bots`, `benches/` in each crate | [Order book and replay benchmarks](benchmarks.md) | Full load in stage 2 |
 | **Crash and chaos** | Is anything lost when machines fail? | `crates/sim`, `tests/` | None | Stage 3 |
 

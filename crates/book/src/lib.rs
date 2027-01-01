@@ -191,6 +191,13 @@ impl Book {
     }
 
     #[must_use]
+    pub fn get(&self, id: u64) -> Option<Order> {
+        self.positions
+            .get(&id)
+            .map(|&position| self.slots[position].order)
+    }
+
+    #[must_use]
     pub fn best_bid(&self) -> Option<Level> {
         self.best_queue(Side::Buy).map(level)
     }

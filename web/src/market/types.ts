@@ -1,22 +1,24 @@
-export const TICK = 100;
 export const DEPTH = 32;
 export const STEP_MS = 250;
 export const SAMPLE_MS = 500;
 export const SPEEDS = [1, 10, 100] as const;
+export const SHOWN_TRADES = 50;
+export const HISTORY = 16_384;
 
 export type Speed = (typeof SPEEDS)[number];
 export type Side = 'buy' | 'sell';
+export type Connection = 'connecting' | 'live' | 'disconnected';
+export type Status = 'seeking' | 'playing' | 'finished' | 'cut-off' | 'failed';
 
 export interface Instrument {
   readonly symbol: string;
-  readonly name: string;
-  readonly previousClose: number;
+  readonly name?: string;
+  readonly previousClose?: number;
 }
 
-export interface Session {
-  readonly date: string;
-  readonly open: number;
-  readonly close: number;
+export interface Day {
+  readonly start: number;
+  readonly end: number;
 }
 
 export interface Level {
@@ -34,18 +36,19 @@ export interface Trade {
   readonly time: number;
   readonly price: number;
   readonly shares: number;
-  readonly taker: Side;
+  readonly taker: Side | undefined;
 }
+
+export type Ladder = Uint32Array;
 
 export interface Sample {
   readonly time: number;
-  readonly bid: number;
-  readonly ask: number;
-  readonly last: number;
+  readonly bids: Ladder;
+  readonly asks: Ladder;
+  readonly last: number | undefined;
   readonly bought: number;
   readonly sold: number;
-  readonly bidShares: Int32Array;
-  readonly askShares: Int32Array;
+  readonly hidden: number;
 }
 
 export interface History {
@@ -55,19 +58,25 @@ export interface History {
 }
 
 export interface MarketState {
-  readonly symbol: string;
-  readonly time: number;
+  readonly connection: Connection;
+  readonly problem: string | undefined;
+  readonly date: string | undefined;
+  readonly instruments: readonly Instrument[];
+  readonly symbol: string | undefined;
+  readonly time: number | undefined;
   readonly paused: boolean;
   readonly speed: Speed;
-  readonly lastPrice: number;
+  readonly status: Status;
+  readonly faults: number;
+  readonly lastPrice: number | undefined;
   readonly book: Book;
   readonly trades: readonly Trade[];
   readonly history: History;
 }
 
 export interface MarketSource {
-  readonly instruments: readonly Instrument[];
-  readonly session: Session;
+  readonly kind: 'simulated' | 'recorded';
+  readonly day: Day;
   readonly read: () => MarketState;
   readonly subscribe: (listener: () => void) => () => void;
   readonly select: (symbol: string) => void;

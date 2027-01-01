@@ -1,12 +1,16 @@
 # Code guide
 
-The code has no comments, so this guide explains how to read it. Start with `frame.rs`, then `itch.rs`, then the order book in `crates/book`, then the replay tool: `lib.rs` and `main.rs`.
+The code has no comments, so this guide explains how to read it. Start with `frame.rs`, then `itch.rs`, then the order book in `crates/book`, then the replay tool: `lib.rs` and `main.rs`. The [market data service](#the-market-data-service) and the terminal come last.
 
 ## How the pieces connect
 
 A **crate** is one unit of Rust code. A library crate has `lib.rs` and is used by other code. A binary crate has `main.rs` and can be run. The root `Cargo.toml` joins them into one **workspace**.
 
 ```
+web/                          the terminal, in a browser
+        | WebSocket
+bins/marketdata/src/          plays a file to each viewer
+        | uses
 bins/replay/src/main.rs       opens the file, loops, prints the report
         | uses
 bins/replay/src/lib.rs        one book per stock, the checks and the state hash
@@ -116,7 +120,7 @@ To delete the middle one, look up its position, then point 0 and 2 at each other
 
 `bins/replay/src/lib.rs` is a library so that tests can feed it messages without a file. `Market` owns one book per stock and `apply` takes one parsed message. What each check means is in the [design](stage-1-replay.md#replay-checks-first-version).
 
-**Stocks are in a `BTreeMap` keyed by `locate`.** It iterates in key order, so the state hash does not depend on how a `HashMap` happens to be arranged.
+**Stocks are in a `Vec`, and `locate` is the position.** Finding a stock is then one step, and walking the list visits stocks in `locate` order, so the state hash does not depend on how a `HashMap` happens to be arranged. The list grows to the highest `locate` seen, and a number never used holds an empty book, which adds nothing to the hash.
 
 **Every book change goes through `change`.** It takes the action as a closure, a small function passed as a value. One place then counts refusals and compares the best prices.
 
@@ -130,6 +134,45 @@ The input passes through layers, each wrapping the one before: file, buffer, dec
 
 It counts messages that fail to parse or do not fit a book and carries on, then exits with an error at the end. One bad message should not hide the rest of the report.
 
+## The market data service
+
+`bins/marketdata` plays a file to a browser. The [design](stage-1-replay.md#live-view-first-version) says what it does, and [marketdata.md](marketdata.md) lists the messages.
+
+| File | What it holds | Touches sockets or clocks |
+|---|---|---|
+| `viewer.rs` | One viewer's replay: pacing, sampling, grouping, commands | No |
+| `replay.rs` | Reading messages one ahead, and applying them to a `Market` | No |
+| `wire.rs` | The messages, and turning them to and from JSON | No |
+| `options.rs` | Command line words and the date in a file name | No |
+| `server.rs` | The WebSocket, the limits, and one thread for each viewer | Yes |
+| `main.rs` | Starts the server | Yes |
+
+**Time is an argument.** `Viewer::tick` is told how much real time passed. It never reads a clock, so a test can say "100 ms passed" and check exactly what happened, without sleeping. Only `server.rs` looks at the real clock.
+
+**Looking one message ahead.** The replay must stop before a message that is later than the current market time, so `Replay::peek` reads it and keeps it until `apply` takes it.
+
+**Messages are pulled, not pushed.** `next_message` is called only when there is room to send. Until then, changes pile up in places with a fixed size, and the newest book is read at the moment of sending. That is the whole answer to slow browsers.
+
+**Threads and async.** `async` lets one thread look after many sockets, by switching tasks whenever one has to wait. A task that calculates for a long time never waits, so it would stall the others. Each replay therefore runs on its own ordinary thread, and the two sides talk through **channels**, which are queues between threads. Both have a fixed size.
+
+**`select!`** waits for whichever happens first: a message from the replay thread to send, or one from the browser. When either side closes its end of a channel, the other notices and stops, so nothing needs to be told to shut down.
+
+**A `Semaphore`** counts the free places. A viewer takes a permit and gives it back by dropping it, which Rust does on its own when the permit goes out of scope, even if the thread panics.
+
+**Serde derive.** `#[derive(Serialize)]` writes the code that turns a type into JSON. `tag = "type"` puts the variant name in a `type` field, and `flatten` lifts the fields of the inner value up beside `v`.
+
+**`use<>`** in `impl Read + use<>` says that the returned reader borrows nothing from the arguments, so it can outlive them.
+
+## The terminal's two sources
+
+The screen only knows the `MarketSource` interface in [types.ts](../web/src/market/types.ts). `simulatedSource.ts` invents a market and `replaySource.ts` reads the service. `VITE_MARKET_SOURCE=replay` picks the second, and `VITE_MARKET_URL` changes its address.
+
+| File | What it does |
+|---|---|
+| `wire.ts` | Checks every incoming message field by field. One that does not fit drops the connection |
+| `replaySource.ts` | Keeps the screen's state, reconnects with a delay that doubles up to 10 s, and asks again for the same stock, speed and pause |
+| `browserSocket.ts` | The only file that touches `WebSocket` and `setTimeout`, so tests use fakes |
+
 ## The tests
 
 | File | What it checks |
@@ -141,6 +184,9 @@ It counts messages that fail to parse or do not fit a book and carries on, then 
 | `crates/book/tests/matches_slow_book.rs` | Random actions give the same result as a slow book that keeps a plain list |
 | `bins/replay/tests/market.rs` | Hand-built messages through each rule, and the state hash, including one pinned value |
 | `bins/replay/tests/replay.rs` | The real program, run on small files it creates |
+| `bins/marketdata/tests/viewer.rs` | Pacing, sampling, grouping and commands, with time given by the test |
+| `bins/marketdata/tests/wire.rs`, `options.rs` | The messages against shared examples, command line words and origins |
+| `bins/marketdata/tests/service.rs` | The real service on a small generated file, over a real WebSocket |
 | `benches/` in `crates/book` and `bins/replay` | How long the book and the replay path take. See [benchmarks](benchmarks.md) |
 
 The two benchmark files share a small random number generator, `benches/common/random.rs` in `crates/book`, so that every run builds the same input. `iter_custom` lets a benchmark time only the part it cares about and put the book back afterwards.

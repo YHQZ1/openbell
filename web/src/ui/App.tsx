@@ -7,9 +7,19 @@ import { OrderBook } from './OrderBook';
 import { Picker } from './Picker';
 import { Trades } from './Trades';
 import { Transport } from './Transport';
+import { useMarket } from './useMarket';
 
 export function App({ source }: { readonly source: MarketSource }) {
   const [picking, setPicking] = useState(false);
+  const [dismissed, setDismissed] = useState(false);
+  const nothingChosen = useMarket(
+    source,
+    (state) => state.symbol === undefined && state.instruments.length > 0,
+  );
+
+  useEffect(() => {
+    document.title = `Openbell · ${source.kind === 'simulated' ? 'simulated market' : 'Nasdaq replay'}`;
+  }, [source]);
 
   useEffect(() => {
     let focusedByPointer = false;
@@ -57,12 +67,12 @@ export function App({ source }: { readonly source: MarketSource }) {
         <Trades source={source} />
       </main>
       <Transport source={source} />
-      {picking && (
+      {(picking || (nothingChosen && !dismissed)) && (
         <Picker
-          instruments={source.instruments}
-          onChoose={source.select}
+          source={source}
           onClose={() => {
             setPicking(false);
+            setDismissed(true);
           }}
         />
       )}
