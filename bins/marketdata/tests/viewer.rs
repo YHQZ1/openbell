@@ -343,6 +343,53 @@ fn a_new_pick_drops_what_was_waiting_for_the_old_stock() {
 }
 
 #[test]
+fn trades_in_another_stock_are_neither_shown_nor_counted() {
+    let mut viewer = ready(&[
+        directory(1, SECOND, "AAPL"),
+        directory(2, SECOND, "MSFT"),
+        add(1, FOUR, 1, b'B', 100, 1_999_900),
+        add(2, FOUR, 2, b'B', 500, 900_000),
+        execute(1, FOUR + 100 * MILLI, 1, 40),
+        execute(2, FOUR + 200 * MILLI, 2, 70),
+        add(1, FOUR + 30 * SECOND, 3, b'B', 100, 1_999_800),
+    ]);
+    select(&mut viewer, "AAPL");
+    drain(&mut viewer);
+    speed(&mut viewer, 10);
+    let update = run(&mut viewer, 60);
+
+    let shares: Vec<u32> = update.trades.iter().map(|trade| trade.shares).collect();
+    assert_eq!(shares, vec![40]);
+    assert_eq!(update.samples[0].sold, 40);
+}
+
+#[test]
+fn a_new_pick_does_not_inherit_the_old_stocks_volume() {
+    let mut viewer = ready(&day());
+    select(&mut viewer, "AAPL");
+    run(&mut viewer, 100);
+    assert_eq!(run(&mut viewer, 100).trades.len(), 1);
+    select(&mut viewer, "MSFT");
+    speed(&mut viewer, 10);
+    let update = run(&mut viewer, 40);
+
+    assert_eq!(update.samples.len(), 1);
+    assert_eq!(update.samples[0].sold, 0);
+}
+
+#[test]
+fn a_start_time_includes_messages_at_exactly_that_time() {
+    let mut viewer = play(framed(&day()), Start::At(FOUR + 200 * MILLI));
+    viewer.tick(Duration::ZERO);
+    drain(&mut viewer);
+    select(&mut viewer, "AAPL");
+    let messages = drain(&mut viewer);
+
+    assert_eq!(stock_trades(&messages).len(), 1);
+    assert_eq!(last_update(messages).bids, vec![(1_999_900, 60)]);
+}
+
+#[test]
 fn only_visible_printable_and_hidden_executions_count_as_volume() {
     let mut viewer = ready(&[
         directory(1, SECOND, "AAPL"),

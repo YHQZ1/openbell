@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { MarketSource } from '../market/types';
-import { matching, moveHighlight } from '../view/picker';
+import { matching, moveHighlight, searchText } from '../view/picker';
 import { useMarket } from './useMarket';
 
 const MOST_SHOWN = 50;
@@ -46,7 +46,7 @@ export function Picker({ source, onClose }: Props) {
         placeholder={recorded ? 'Symbol' : 'Symbol or name'}
         value={query}
         onChange={(event) => {
-          setQuery(event.target.value);
+          setQuery(searchText(event.target.value));
           setHighlight(0);
         }}
         onKeyDown={(event) => {

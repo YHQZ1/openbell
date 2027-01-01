@@ -23,11 +23,15 @@ export function matching(
   };
 }
 
-export function moveHighlight(current: number, key: string, count: number): number {
+export function moveHighlight(
+  current: number,
+  key: 'ArrowDown' | 'ArrowUp',
+  count: number,
+): number {
   if (count === 0) return 0;
-  if (key === 'ArrowDown') return (current + 1) % count;
-  if (key === 'ArrowUp') return (current + count - 1) % count;
-  if (key === 'Home') return 0;
-  if (key === 'End') return count - 1;
-  return current;
+  return (current + (key === 'ArrowDown' ? 1 : count - 1)) % count;
+}
+
+export function searchText(typed: string): string {
+  return typed.replaceAll('/', '');
 }

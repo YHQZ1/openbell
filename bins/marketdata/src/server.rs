@@ -153,7 +153,7 @@ fn replay<O, R>(
     R: Read,
 {
     let mut ticked = Instant::now();
-    while !outgoing.is_closed() {
+    loop {
         match commands.recv_timeout(TICK.saturating_sub(ticked.elapsed())) {
             Ok(command) => viewer.handle(command),
             Err(RecvTimeoutError::Timeout) => {}

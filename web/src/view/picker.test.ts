@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { matching, moveHighlight } from './picker';
+import { matching, moveHighlight, searchText } from './picker';
 
 const instruments = [
   { symbol: 'KETL', name: 'Lumen Kettle', previousClose: 1 },
@@ -33,9 +33,10 @@ describe('picker', () => {
   it('moves the highlight and wraps round', () => {
     expect(moveHighlight(1, 'ArrowDown', 2)).toBe(0);
     expect(moveHighlight(0, 'ArrowUp', 2)).toBe(1);
-    expect(moveHighlight(1, 'Home', 2)).toBe(0);
-    expect(moveHighlight(0, 'End', 2)).toBe(1);
-    expect(moveHighlight(1, 'a', 2)).toBe(1);
     expect(moveHighlight(1, 'ArrowDown', 0)).toBe(0);
+  });
+
+  it('ignores the key that opens it when it is already open', () => {
+    expect(searchText('/BYND')).toBe('BYND');
   });
 });
