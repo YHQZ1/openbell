@@ -70,7 +70,7 @@ The longer reasoning for the biggest ones is in [decisions](decisions/README.md)
 | **Postgres only for accounts and ledger** | Good for queries, too slow for the trading path | Ledger runs slightly behind live trading |
 | **No Kubernetes** | It hides the CPU and network control we need | We script deployment ourselves |
 
-Whether to use an existing Raft library or write our own is decided in stage 3, after the simulator exists.
+We write Raft ourselves, and build the simulator first ([why](stage-3-unkillable.md#the-four-choices)).
 
 ## Repository layout
 
@@ -86,7 +86,7 @@ web/           terminal and control room
 deploy/  docs/
 ```
 
-In stage 2, `exchange` holds the gateway, sequencer and engine in one program. They become separate programs in stage 3, when there is more than one machine.
+In stage 2, `exchange` holds the gateway, sequencer and engine in one program. In stage 3 each of three machines runs that whole program. Stage 4 can split it if the numbers ask for it.
 
 ## Stages
 
@@ -94,7 +94,7 @@ In stage 2, `exchange` holds the gateway, sequencer and engine in one program. T
 |---|---|---|
 | 1. Replay | A real Nasdaq day playing in a live terminal | The book rebuilds with no errors ([spec](stage-1-replay.md)) |
 | 2. Exchange | Bots trading with each other | Replaying the log gives an identical state ([spec](stage-2-exchange.md)) |
-| 3. Unkillable | Kill the leader at full load | Thousands of simulated crashes, no lost or repeated trade |
+| 3. Unkillable | Kill the leader at full load | Thousands of simulated crashes, no lost or repeated trade ([design](stage-3-unkillable.md)) |
 | 4. Fast and big | Published latency numbers | Anyone can rerun the benchmark on Linux |
 | 5. Full venue | Auctions, surveillance, ledger, control room | The ledger balances after every chaos run |
 

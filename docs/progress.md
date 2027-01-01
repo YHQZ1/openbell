@@ -4,7 +4,7 @@ Last updated: 2 January 2027
 
 **Now:** stage 2 of 5, [a working exchange](stage-2-exchange.md). Stage 1 is finished.
 
-**Next:** release stage 2, then design stage 3.
+**Next:** [stage 3](stage-3-unkillable.md), approved. First the simulator with the Raft rules, and version 2 of the log file, at the same time.
 
 ## Stage 1
 
@@ -36,7 +36,6 @@ Last updated: 2 January 2027
 | Question | Needed by |
 |---|---|
 | What do the terms of Nasdaq's sample data allow? | Before publishing any demo or recording that shows it |
-| Use a Raft library or write our own? | Stage 3 |
 | How to run multicast in the cloud, which mostly does not support it? | Stage 4 |
 
 ## Log
@@ -82,3 +81,5 @@ Last updated: 2 January 2027
 **2 January 2027.** The owner logged in with the real GitHub. A test that failed once on GitHub led to a real bug: a viewer could be left with an empty book after midnight. The market data service looked for the chosen stock once, and if it looked before the new day's list arrived it never looked again. It happened in 2 of 48 midnights on a busy Mac. It now keeps looking, and two tests that failed before the fix cover it.
 
 **2 January 2027.** Stage 2 is finished. The owner bought 200 shares in the browser, in two fills, and the portfolio was right to the cent. Every bug from version one that belongs to stage 2 now has a [named test](lessons-from-v1.md). One was missing: an order whose cost wraps around to zero in 32 bits.
+
+**2 January 2027.** Published [v0.2.0](https://github.com/YHQZ1/openbell/releases/tag/v0.2.0), the end of stage 2. The owner approved the [design for stage 3](stage-3-unkillable.md) with all four choices as recommended.

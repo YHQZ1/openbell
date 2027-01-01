@@ -16,9 +16,9 @@ With etcd, one system decides who leads and another decides what is saved. The t
 
 - Raft is hard to get right. The crash simulator in `crates/sim` has to exist first.
 
-## Still open
+## Our own, not a library
 
-Whether to use an existing Raft library or write our own.
+Decided on 2 January 2027: we write our own. The reasons and the risk are in the [stage 3 design](../stage-3-unkillable.md#the-four-choices).
 
 ## What would change our mind
 
