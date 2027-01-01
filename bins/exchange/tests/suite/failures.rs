@@ -3,6 +3,7 @@ use std::io::{self, Write};
 use std::net::{Ipv4Addr, TcpListener};
 use std::path::Path;
 use std::process::{Command as Process, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::channel;
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
@@ -294,4 +295,39 @@ fn a_write_the_disk_refuses_stops_the_program() {
     let asha = Client::join(exchange.orders, USERS[0], 1);
     assert_eq!(asha.messages(heard.len()), heard);
     asha.hears_nothing_for(Duration::from_millis(200));
+}
+
+#[test]
+fn an_order_still_waiting_at_midnight_is_dropped_and_the_day_goes_on() {
+    let home = Home::new();
+    let switch = Switch::default();
+    let now = Arc::new(AtomicU64::new(home.at("235959")));
+    let reading = Arc::clone(&now);
+    let clock = Box::new(move || reading.load(Ordering::SeqCst));
+    let server = serve(&home, &home.logs(), &switch, clock);
+    let asha = Client::join(server.orders, USERS[0], 1);
+
+    switch.set(Syncs::Wait);
+    asha.send(&buy(1));
+    thread::sleep(Duration::from_millis(300));
+    asha.send(&buy(2));
+    thread::sleep(Duration::from_millis(300));
+    now.fetch_add(2_000_000_000, Ordering::SeqCst);
+    switch.set(Syncs::Work);
+
+    assert_eq!(asha.replies(1).len(), 1);
+    let closed = asha.replies(1);
+    assert!(
+        matches!(closed[..], [Outbound::Canceled { user_ref: 1, .. }]),
+        "{closed:?}"
+    );
+    thread::sleep(Duration::from_millis(500));
+    let asha = Client::join(server.orders, USERS[0], 1);
+    assert_eq!(asha.session, b"OB20270105");
+    asha.send(&buy(1));
+    let accepted = asha.replies(1);
+    assert!(
+        matches!(accepted[..], [Outbound::Accepted { .. }]),
+        "{accepted:?}"
+    );
 }

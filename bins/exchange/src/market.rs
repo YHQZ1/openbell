@@ -160,7 +160,9 @@ impl<D: Disk> Market<D> {
                     .filter(|&(sent_on, _)| sent_on == day)
                     .map(|(_, command)| command),
             );
-            if let Err(error) = self.commit(&batch) {
+            if !batch.is_empty()
+                && let Err(error) = self.commit(&batch)
+            {
                 self.current.get().close();
                 return error;
             }

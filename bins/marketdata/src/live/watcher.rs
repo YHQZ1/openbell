@@ -14,6 +14,8 @@ pub struct Watcher {
     listings: u64,
     selected: Option<(String, u16)>,
     send_stock: bool,
+    days: u64,
+    find_again: bool,
     trades: u64,
     samples: u64,
     version: u64,
@@ -59,6 +61,21 @@ impl Watcher {
             });
         }
         let settled = matches!(board.state, FeedState::Live | FeedState::Lost);
+        if self.days != board.days {
+            self.days = board.days;
+            self.find_again = true;
+            self.samples = 0;
+            self.version = 0;
+            if let Some((_, locate)) = &mut self.selected {
+                *locate = 0;
+            }
+        }
+        if settled && std::mem::take(&mut self.find_again)
+            && let Some((symbol, locate)) = &mut self.selected
+        {
+            *locate = board.symbols.get(symbol).copied().unwrap_or(0);
+            self.send_stock = true;
+        }
         if settled && self.listings != board.listings {
             self.listings = board.listings;
             messages.push(Outgoing::Instruments {
@@ -80,13 +97,17 @@ impl Watcher {
             return None;
         }
         let (symbol, locate) = self.selected.clone()?;
-        let stock = board.stocks.get(usize::from(locate))?;
-        self.trades = stock.tape.front().map_or(0, |trade| trade.id);
-        self.samples = stock.sampled;
+        let stock = board.stocks.get(usize::from(locate));
+        if let Some(stock) = stock {
+            self.trades = stock.tape.front().map_or(self.trades, |trade| trade.id);
+            self.samples = stock.sampled;
+        }
         self.changed = true;
         Some(Outgoing::Stock {
             symbol,
-            trades: stock.tape.iter().copied().collect(),
+            trades: stock
+                .map(|stock| stock.tape.iter().copied().collect())
+                .unwrap_or_default(),
         })
     }
 
