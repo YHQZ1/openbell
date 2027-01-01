@@ -10,6 +10,7 @@ license = "MIT OR Apache-2.0"
 publish = false
 
 [workspace.dependencies]
+openbell-book = { path = "crates/book" }
 openbell-protocol = { path = "crates/protocol" }
 
 [workspace.lints.rust]

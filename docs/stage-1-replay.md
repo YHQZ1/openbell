@@ -59,6 +59,32 @@ The `Vec` owns every order and the links are plain numbers, which avoids shared 
 
 We start simple, measure, and only then optimise.
 
+### Replay checks, first version
+
+**Status:** built in `bins/replay`, January 2027. Each stock, named by its `locate` number, has its own book.
+
+**Messages that do not fit.** An unknown order, a repeated order number, too many shares or zero shares means the feed or our reading of it is wrong. The replay counts each kind, shows the first one, carries on, and exits with an error at the end.
+
+**Priority check.** Before each execution (`E` or `C`) is applied, we ask whether that order is first in line at the best price on its side. We report how many were, as a count and a percentage rounded down. An exception is not an error, because real markets have legitimate ones, for example when an auction trades many orders at one price.
+
+**Locked and crossed check.** After each accepted change, we compare that stock's best bid and best ask. Equal ([locked](finance.md#the-order-book)) and above (crossed) are counted separately. Neither fails the run.
+
+**State hash.** One 64-bit number that stands for every waiting order in every book. Each order becomes 19 bytes, all big-endian:
+
+| Bytes | Field |
+|---|---|
+| 2 | `locate` |
+| 1 | Side, `B` or `S` |
+| 4 | Price |
+| 8 | Order number |
+| 4 | Shares left |
+
+Stocks go in `locate` order, bids before asks, and each side in priority order. A stock with no waiting orders adds nothing. The bytes go through 64-bit FNV-1a: start at `0xcbf29ce484222325`, then for each byte, XOR it in and multiply by `0x100000001b3`, keeping the lowest 64 bits.
+
+**Why FNV-1a.** It is a few lines with no dependency, and it is fully defined, so it gives the same result on every machine and Rust version. The standard library's default hasher promises neither. Every record has the same length, so two different lists of orders never produce the same bytes. Two different byte streams can still share a hash. That is very unlikely by accident, but FNV is not secure against someone trying to cause it.
+
+The hash covers the final books only, not symbols, trades or the counts above.
+
 ## Done when
 
 - [ ] Every message in a full day parses, and unknown types are counted rather than hidden.

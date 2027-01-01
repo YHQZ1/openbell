@@ -1,6 +1,6 @@
 [package]
 name = "openbell-replay"
-description = "Reads recorded ITCH files"
+description = "Rebuilds order books from recorded ITCH files"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,6 +9,7 @@ license.workspace = true
 
 [dependencies]
 flate2 = "1.2.0"
+openbell-book.workspace = true
 openbell-protocol.workspace = true
 
 [lints]

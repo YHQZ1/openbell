@@ -192,19 +192,22 @@ impl Book {
 
     #[must_use]
     pub fn best_bid(&self) -> Option<Level> {
-        self.depth(Side::Buy).next()
+        self.best_queue(Side::Buy).map(level)
     }
 
     #[must_use]
     pub fn best_ask(&self) -> Option<Level> {
-        self.depth(Side::Sell).next()
+        self.best_queue(Side::Sell).map(level)
+    }
+
+    #[must_use]
+    pub fn first(&self, side: Side) -> Option<Order> {
+        self.best_queue(side)
+            .map(|(_, queue)| self.slots[queue.first].order)
     }
 
     pub fn depth(&self, side: Side) -> impl Iterator<Item = Level> {
-        self.queues(side).map(|(&price, queue)| Level {
-            price,
-            shares: queue.shares,
-        })
+        self.queues(side).map(level)
     }
 
     pub fn orders(&self, side: Side) -> impl Iterator<Item = Order> {
@@ -229,6 +232,13 @@ impl Book {
         }
     }
 
+    fn best_queue(&self, side: Side) -> Option<(&Price, &Queue)> {
+        match side {
+            Side::Buy => self.bids.last_key_value(),
+            Side::Sell => self.asks.first_key_value(),
+        }
+    }
+
     fn queues_mut(&mut self, side: Side) -> &mut BTreeMap<Price, Queue> {
         match side {
             Side::Buy => &mut self.bids,
@@ -240,6 +250,13 @@ impl Book {
         self.queues_mut(side)
             .get_mut(&price)
             .expect("every order has a queue at its price")
+    }
+}
+
+fn level((&price, queue): (&Price, &Queue)) -> Level {
+    Level {
+        price,
+        shares: queue.shares,
     }
 }
 
