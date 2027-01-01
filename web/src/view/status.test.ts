@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { MarketState } from '../market/types';
-import { badge, connectionText, dateText, isOver, notice } from './status';
+import { badge, connectionText, dateText, isOver, notice, quote } from './status';
 
 const state: MarketState = {
   connection: 'live',
@@ -66,5 +66,37 @@ describe('what the screen says about the data', () => {
       'too many viewers',
     );
     expect(notice({ ...state, status: 'finished' }, 'simulated')).toBe('');
+  });
+});
+
+describe('the quote at the top', () => {
+  it('shows what is missing as missing', () => {
+    const nothing = {
+      ...state,
+      symbol: 'AAPL',
+      time: undefined,
+      instruments: [{ symbol: 'AAPL' }],
+    };
+    expect(quote(nothing)).toEqual({
+      price: '—',
+      change: 'no previous close',
+      known: false,
+      clock: '—',
+    });
+    expect(quote({ ...nothing, lastPrice: 5, time: 14_400_000 })).toMatchObject({
+      price: '0.0005',
+      change: 'no previous close',
+      clock: '04:00:00',
+    });
+  });
+
+  it('measures the change from the previous close when there is one', () => {
+    const known = {
+      ...state,
+      symbol: 'QNCE',
+      instruments: [{ symbol: 'QNCE', previousClose: 100_000 }],
+    };
+    expect(quote(known)).toMatchObject({ price: '—', change: '—', known: true });
+    expect(quote({ ...known, lastPrice: 101_000 }).change).toBe('▲ +0.10 (1.00%)');
   });
 });

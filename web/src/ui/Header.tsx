@@ -1,7 +1,6 @@
 import { useCallback, useRef } from 'react';
 import type { MarketSource, MarketState } from '../market/types';
-import { formatChange, formatClock, formatPrice } from '../view/format';
-import { badge, connectionText, dateText, MISSING } from '../view/status';
+import { badge, connectionText, dateText, quote } from '../view/status';
 import { setText } from './dom';
 import { useFrame, useMarket } from './useMarket';
 
@@ -24,20 +23,11 @@ export function Header({ source, onPick }: Props) {
   const clock = useRef<HTMLSpanElement>(null);
 
   const draw = useCallback((state: MarketState) => {
-    const shown = state.instruments.find((i) => i.symbol === state.symbol);
-    const last = state.lastPrice;
-    const previous = shown?.previousClose;
-    setText(price.current, last === undefined ? MISSING : formatPrice(last));
-    setText(
-      change.current,
-      previous === undefined
-        ? 'no previous close'
-        : last === undefined
-          ? MISSING
-          : formatChange(last, previous),
-    );
-    change.current?.classList.toggle('muted', previous === undefined);
-    setText(clock.current, state.time === undefined ? MISSING : formatClock(state.time));
+    const shown = quote(state);
+    setText(price.current, shown.price);
+    setText(change.current, shown.change);
+    change.current?.classList.toggle('muted', !shown.known);
+    setText(clock.current, shown.clock);
   }, []);
   useFrame(source, draw);
 

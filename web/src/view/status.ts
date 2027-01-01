@@ -1,5 +1,5 @@
 import type { MarketSource, MarketState } from '../market/types';
-import { formatDate } from './format';
+import { formatChange, formatClock, formatDate, formatPrice } from './format';
 
 export const MISSING = '—';
 
@@ -17,6 +17,22 @@ export function connectionText(connection: MarketState['connection']): string {
 
 export function isOver(status: MarketState['status']): boolean {
   return status === 'finished' || status === 'cut-off' || status === 'failed';
+}
+
+export function quote(state: MarketState) {
+  const previous = state.instruments.find((i) => i.symbol === state.symbol)?.previousClose;
+  const last = state.lastPrice;
+  return {
+    price: last === undefined ? MISSING : formatPrice(last),
+    change:
+      previous === undefined
+        ? 'no previous close'
+        : last === undefined
+          ? MISSING
+          : formatChange(last, previous),
+    known: previous !== undefined,
+    clock: state.time === undefined ? MISSING : formatClock(state.time),
+  };
 }
 
 export function notice(state: MarketState, kind: MarketSource['kind']): string {
