@@ -4,7 +4,7 @@
 
 Openbell is being built to take in orders, match buyers with sellers, publish every change, and keep running when machines fail. It uses the message formats Nasdaq publishes, so it can be tested against real market data.
 
-> **Status: stage 1 of 5.** Openbell can read Nasdaq's ITCH 5.0 market data. It also has an order book, which the replay tool does not use yet. It cannot trade yet.
+> **Status: stage 1 of 5.** Openbell can read Nasdaq's ITCH 5.0 market data and rebuild the order book of every stock from it. It cannot trade yet.
 
 [What works](#what-works-today) · [Quick start](#quick-start) · [Design](#design) · [Roadmap](#roadmap) · [Repository](#repository) · [Testing](#testing) · [Background](#background)
 
@@ -21,8 +21,8 @@ Three promises, each of which has to be proven by a test before it is claimed he
 | Feature | State |
 |---|---|
 | ITCH 5.0 parser: all 23 message types recognised, the 11 that drive the book and its reference data decoded | Working |
-| Replay tool: reads a recorded file, counts messages, reports anything malformed | Working |
-| Order book for one stock: add, execute, cancel, delete, replace, best prices and depth | Working as a library, not yet connected to the replay tool |
+| Replay tool: rebuilds every stock's order book from a recorded file, reports anything that does not fit, checks that trades took the first order in line, and prints a hash of the final state | Working |
+| Order book for one stock: add, execute, cancel, delete, replace, best prices and depth | Working |
 | Matching, order entry, replication, user interface | Not built |
 
 Output from the first part of a real 2019 trading day:
@@ -32,8 +32,13 @@ A         70105
 D         60048
 E           186
 ...
-decoded    386783 messages in 50.21ms, including decompression
+decoded    386783 messages in 41.50ms, including decompression and book updates
 last time  04:07:55
+changes    149601 book changes, 9997 orders left
+priority   186 of 186 executions first in line (100.00%)
+locked     0 changes left the best bid equal to the best ask
+crossed    0 changes left the best bid above the best ask
+state      a1b139e64e762e7a
 warning    the file is cut off, so the day is incomplete
 ```
 
@@ -53,11 +58,11 @@ To replay real data, download a sample file first. It is several gigabytes, and 
 cargo run --release -p openbell-replay -- data/12302019.NASDAQ_ITCH50.gz
 ```
 
-The program exits with an error if the file is incomplete or any message fails to decode.
+The program exits with an error if the file is incomplete, a message fails to decode, or a message does not fit the order book.
 
 ## Design
 
-This is the target. Only the ITCH format and the order book exist so far.
+This is the target. Only the ITCH format, the order book and replay exist so far.
 
 ```mermaid
 flowchart TD

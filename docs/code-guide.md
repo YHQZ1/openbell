@@ -1,6 +1,6 @@
 # Code guide
 
-The code has no comments, so this guide explains how to read it. Start with `frame.rs`, then `itch.rs`, then `main.rs`. The order book in `crates/book` stands alone and can be read at any point after `itch.rs`.
+The code has no comments, so this guide explains how to read it. Start with `frame.rs`, then `itch.rs`, then the order book in `crates/book`, then the replay tool: `lib.rs` and `main.rs`.
 
 ## How the pieces connect
 
@@ -9,14 +9,14 @@ A **crate** is one unit of Rust code. A library crate has `lib.rs` and is used b
 ```
 bins/replay/src/main.rs       opens the file, loops, prints the report
         | uses
+bins/replay/src/lib.rs        one book per stock, the checks and the state hash
+        | uses
+crates/book/src/lib.rs        the order book for one stock
+        | uses
 crates/protocol/src/
         frame.rs              cuts the file into messages
         itch.rs               turns each message into a Rust type
-        ^ uses Price and Side
-crates/book/src/lib.rs        the order book for one stock
 ```
-
-The replay tool does not use the book yet.
 
 ## frame.rs: cutting the file into messages
 
@@ -108,15 +108,27 @@ To delete the middle one, look up its position, then point 0 and 2 at each other
 
 **`slots` and `free`.** A deleted order's position goes on the `free` list, and the next `add` takes it. The `Vec` grows only to the largest number of orders waiting at once. An old order stays in its freed slot until it is overwritten, but nothing points to it.
 
-**Reading the book.** `depth` gives one line per price and `orders` gives every order, both best first. They return iterators, so nothing is copied until you ask for it. Bids run from the highest price down and asks from the lowest up. Those are two different iterator types, and `Box<dyn Iterator>` lets one function return either. It costs one small allocation per call.
+**Reading the book.** `best_bid`, `best_ask` and `first` look straight at one end of a `BTreeMap`. `first` is the order next in line at the best price. `depth` gives one line per price and `orders` gives every order, both best first. They return iterators, so nothing is copied until you ask for it. Bids run from the highest price down and asks from the lowest up. Those are two different iterator types, and `Box<dyn Iterator>` lets one function return either. It costs one small allocation per call.
 
 **The two `expect` calls that guard totals, and the one in `queue_mut`,** can fail only if the book itself has a bug. Stopping is better than carrying on with a wrong book.
+
+## The replay library
+
+`bins/replay/src/lib.rs` is a library so that tests can feed it messages without a file. `Market` owns one book per stock and `apply` takes one parsed message. What each check means is in the [design](stage-1-replay.md#replay-checks-first-version).
+
+**Stocks are in a `BTreeMap` keyed by `locate`.** It iterates in key order, so the state hash does not depend on how a `HashMap` happens to be arranged.
+
+**Every book change goes through `change`.** It takes the action as a closure, a small function passed as a value. One place then counts refusals and compares the best prices.
+
+**`execute` looks before it changes.** An execution can fill an order and remove it, so whether it was first in line has to be asked first.
+
+**`wrapping_mul` in `fingerprint`** is deliberate. FNV is defined to throw away the bits above 64, unlike money arithmetic, which is checked.
 
 ## main.rs: the replay tool
 
 The input passes through layers, each wrapping the one before: file, buffer, decompressor, buffer, `FrameReader`.
 
-It counts bad messages and carries on, then exits with an error at the end. One bad message should not hide the rest of the report.
+It counts messages that fail to parse or do not fit a book and carries on, then exits with an error at the end. One bad message should not hide the rest of the report.
 
 ## The tests
 
@@ -127,6 +139,7 @@ It counts bad messages and carries on, then exits with an error at the end. One 
 | `lib.rs` in `crates/book`, at the bottom | Freed positions are reused |
 | `crates/book/tests/book.rs` | Each book action, each refusal, and the old bugs from [lessons](lessons-from-v1.md) |
 | `crates/book/tests/matches_slow_book.rs` | Random actions give the same result as a slow book that keeps a plain list |
+| `bins/replay/tests/market.rs` | Hand-built messages through each rule, and the state hash, including one pinned value |
 | `bins/replay/tests/replay.rs` | The real program, run on small files it creates |
 
 `proptest!` runs a test many times with random input. If one fails, it searches for the smallest input that still fails and prints that.

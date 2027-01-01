@@ -137,6 +137,7 @@ proptest! {
             prop_assert_eq!(got, want);
             for side in [Side::Buy, Side::Sell] {
                 prop_assert_eq!(fast.orders(side).take(usize::from(ORDER_NUMBERS) + 1).collect::<Vec<_>>(), slow.orders(side));
+                prop_assert_eq!(fast.first(side), slow.orders(side).first().copied());
                 prop_assert_eq!(fast.depth(side).collect::<Vec<_>>(), slow.depth(side));
             }
             prop_assert_eq!(fast.best_bid(), slow.depth(Side::Buy).first().copied());

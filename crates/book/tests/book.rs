@@ -34,6 +34,32 @@ fn an_empty_book_has_no_prices() {
     let book = Book::default();
     assert_eq!(book.best_bid(), None);
     assert_eq!(book.best_ask(), None);
+    assert_eq!(book.first(Side::Buy), None);
+    assert_eq!(book.first(Side::Sell), None);
+}
+
+#[test]
+fn the_first_order_is_the_oldest_at_the_best_price() {
+    let mut book = book(&[
+        order(1, Side::Buy, 100, 10),
+        order(2, Side::Buy, 101, 20),
+        order(3, Side::Buy, 101, 30),
+        order(4, Side::Sell, 201, 40),
+        order(5, Side::Sell, 200, 50),
+        order(6, Side::Sell, 200, 60),
+    ]);
+    assert_eq!(book.first(Side::Buy), Some(order(2, Side::Buy, 101, 20)));
+    assert_eq!(book.first(Side::Sell), Some(order(5, Side::Sell, 200, 50)));
+
+    book.delete(2).unwrap();
+    book.delete(5).unwrap();
+    assert_eq!(book.first(Side::Buy), Some(order(3, Side::Buy, 101, 30)));
+    assert_eq!(book.first(Side::Sell), Some(order(6, Side::Sell, 200, 60)));
+
+    book.delete(3).unwrap();
+    book.delete(6).unwrap();
+    assert_eq!(book.first(Side::Buy), Some(order(1, Side::Buy, 100, 10)));
+    assert_eq!(book.first(Side::Sell), Some(order(4, Side::Sell, 201, 40)));
 }
 
 #[test]
