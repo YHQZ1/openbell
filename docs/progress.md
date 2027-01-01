@@ -4,7 +4,7 @@ Last updated: 1 January 2027
 
 **Now:** stage 2 of 5, [a working exchange](stage-2-exchange.md). Stage 1 is finished except for the full-day run.
 
-**Next:** a full-day run once the data has downloaded. In stage 2: trading bots and the first load test.
+**Next:** a full-day run once the data has downloaded. In stage 2: our own feed in the terminal, then a short design for login and trading for people.
 
 ## Stage 1
 
@@ -27,7 +27,7 @@ Last updated: 1 January 2027
 - [x] Matching engine
 - [x] Log
 - [x] One program, with restart and crash tests
-- [ ] Bots and the first load test
+- [x] Bots and the first load test
 - [ ] Our own feed in the terminal
 - [ ] Login and trading for people
 
@@ -68,3 +68,5 @@ Last updated: 1 January 2027
 **1 January 2027.** Built the log in `crates/sequencer`, with its bytes described in [log-format](log-format.md). Random crash sequences on a pretend disk and killing a real process at random moments lost no confirmed message. Review planted 21 bugs: one survived and now has a test. Real power failures have not been tested, and no program uses the log yet.
 
 **1 January 2027.** Built `bins/exchange`, which joins the order messages, log and engine into one program. Killing it 1,500 times under load lost no confirmed order, and every restart gave the same state, replies and feed. That was a kill of the process, not a power failure. Review planted 23 bugs, all caught, and traded against it with a separate Python client written from the public specs, which found no disagreement. Market close is not built, and the replies and feed are kept in memory all day.
+
+**1 January 2027.** Built `bins/bots`: three market makers and four takers that trade five invented stocks over OUCH, and a [load test](benchmarks.md#the-exchange-under-load). In a 30-minute run no order was rejected and no book lost a side. On one laptop the exchange kept up with 300,000 new orders a second from 8 clients, and the disk is what stops it going faster. In review the bots recovered from three hard kills of the exchange in 42 seconds. Review also found that `openbell-load --folder` deleted the whole folder it was given, which is fixed and has a test. Review planted 24 bugs and five got past the tests. One was a duplicated line, now removed. Two have new tests. The other two weaken checks that only matter if the engine is wrong, and breaking the engine on purpose showed those checks work.
