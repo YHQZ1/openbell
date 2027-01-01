@@ -138,7 +138,7 @@ Other logins, email, a public leaderboard, real money, moving money between acco
 
 ## Done when
 
-- [ ] A person can log in, buy, sell, cancel and see a correct portfolio in a real browser.
+- [x] A person can log in, buy, sell, cancel and see a correct portfolio in a real browser.
 - [x] Killing the web service or the exchange at random moments loses no confirmed click and repeats none.
 - [x] Every portfolio matches the engine's own balances after random trading.
 - [x] Nobody can see or touch another person's account.
