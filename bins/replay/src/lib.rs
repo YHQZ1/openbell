@@ -5,6 +5,8 @@ use openbell_book::hash::Fnv1a;
 use openbell_book::{Book, BookError, Order};
 use openbell_protocol::itch::{Body, Message, Price, Side, Symbol};
 
+const TRADING: u8 = b'T';
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Place {
     pub locate: u16,
@@ -61,15 +63,18 @@ pub struct Refused {
 pub struct Stats {
     pub changes: u64,
     pub executions: u64,
+    pub better_than_shown: u64,
     pub out_of_turn: Tally,
     pub locked: Tally,
     pub crossed: Tally,
+    pub while_stopped: u64,
     pub refused: BTreeMap<Refusal, Refused>,
 }
 
 #[derive(Debug, Default)]
 struct Stock {
     symbol: Option<Symbol>,
+    stopped: bool,
     book: Book,
 }
 
@@ -136,7 +141,10 @@ impl Market {
             } => {
                 self.change(place, |book| book.replace(old, new, shares, price));
             }
-            Body::SystemEvent { .. } | Body::TradingAction { .. } | Body::Other { .. } => {}
+            Body::TradingAction { state, .. } => {
+                stock_at(&mut self.stocks, place.locate).stopped = state != TRADING;
+            }
+            Body::SystemEvent { .. } | Body::Other { .. } => {}
         }
         None
     }
@@ -195,19 +203,26 @@ impl Market {
     ) -> Option<Trade> {
         let book = self.book(place.locate);
         let resting = book.and_then(|book| book.get(order));
-        let first_in_line = [Side::Buy, Side::Sell]
-            .into_iter()
-            .filter_map(|side| book?.first(side))
-            .any(|first| first.id == order);
+        let first = resting.and_then(|resting| book?.first(resting.side));
         if !self.change(place, |book| book.reduce(order, shares)) {
             return None;
         }
         self.stats.executions += 1;
-        if !first_in_line {
-            self.stats.out_of_turn.record(place);
+        let (resting, first) = (resting?, first?);
+        let price = price.unwrap_or(resting.price);
+        if first.id != order {
+            let better = match resting.side {
+                Side::Buy => price > resting.price,
+                Side::Sell => price < resting.price,
+            };
+            if better && first.price == resting.price {
+                self.stats.better_than_shown += 1;
+            } else {
+                self.stats.out_of_turn.record(place);
+            }
         }
-        resting.map(|resting| Trade {
-            price: price.unwrap_or(resting.price),
+        Some(Trade {
+            price,
             shares,
             taker: Some(match resting.side {
                 Side::Buy => Side::Sell,
@@ -221,7 +236,7 @@ impl Market {
         place: Place,
         action: impl FnOnce(&mut Book) -> Result<(), BookError>,
     ) -> bool {
-        let book = &mut stock_at(&mut self.stocks, place.locate).book;
+        let Stock { stopped, book, .. } = stock_at(&mut self.stocks, place.locate);
         if let Err(error) = action(book) {
             self.stats
                 .refused
@@ -238,6 +253,7 @@ impl Market {
         if let (Some(bid), Some(ask)) = (book.best_bid(), book.best_ask()) {
             match bid.price.cmp(&ask.price) {
                 Ordering::Less => {}
+                _ if *stopped => self.stats.while_stopped += 1,
                 Ordering::Equal => self.stats.locked.record(place),
                 Ordering::Greater => self.stats.crossed.record(place),
             }

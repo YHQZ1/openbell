@@ -1,5 +1,5 @@
 use std::collections::{BTreeMap, HashMap, btree_map, hash_map};
-use std::{fmt, iter, mem};
+use std::{fmt, iter};
 
 use openbell_protocol::itch::{Price, Side};
 
@@ -85,14 +85,18 @@ impl Book {
         let position = self.free.pop().unwrap_or(self.slots.len());
         entry.insert(position);
 
-        let prev = match self.queues_mut(order.side).entry(order.price) {
+        let queues = match order.side {
+            Side::Buy => &mut self.bids,
+            Side::Sell => &mut self.asks,
+        };
+        let (mut prev, mut next) = (None, None);
+        match queues.entry(order.price) {
             btree_map::Entry::Vacant(entry) => {
                 entry.insert(Queue {
                     first: position,
                     last: position,
                     shares: u64::from(order.shares),
                 });
-                None
             }
             btree_map::Entry::Occupied(entry) => {
                 let queue = entry.into_mut();
@@ -100,18 +104,24 @@ impl Book {
                     .shares
                     .checked_add(u64::from(order.shares))
                     .expect("shares at one price fit in 64 bits");
-                Some(mem::replace(&mut queue.last, position))
+                prev = Some(queue.last);
+                while let Some(ahead) = prev.filter(|&ahead| self.slots[ahead].order.id > order.id)
+                {
+                    next = prev;
+                    prev = self.slots[ahead].prev;
+                }
+                match prev {
+                    Some(prev) => self.slots[prev].next = Some(position),
+                    None => queue.first = position,
+                }
+                match next {
+                    Some(next) => self.slots[next].prev = Some(position),
+                    None => queue.last = position,
+                }
             }
-        };
-        if let Some(prev) = prev {
-            self.slots[prev].next = Some(position);
         }
 
-        let slot = Slot {
-            order,
-            prev,
-            next: None,
-        };
+        let slot = Slot { order, prev, next };
         if position == self.slots.len() {
             self.slots.push(slot);
         } else {

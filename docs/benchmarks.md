@@ -107,6 +107,20 @@ cargo run --release -p openbell-replay -- data/07302019-slice.gz
 
 Over 15 runs, the time it reports for 386,783 messages was 36.5 ms in the middle, 36.3 at best and 37.6 at worst. That is about 10.6 million messages a second, including decompression and book updates. The slice exists only on the owner's machine.
 
+### A full day
+
+The same tool on all 268,744,780 messages of 30 December 2019, on one core of the same M3 on mains power, **with other work running** and load averages of 4 to 9:
+
+| | |
+|---|---|
+| Time, five runs | 66 to 102 seconds |
+| Messages a second | 2.6 to 4.1 million |
+| Peak memory | about 400 MB |
+
+That includes decompression and book updates, and beats the stage 1 target of 1 million a second even in the slowest run. It is slower per message than the slice.
+
+**Queueing by order number** came after the tables above. On the same busy machine, old and new code gave overlapping times for the full day (95 and 99 seconds against 70 and 102), and `mix/book` took 9.3 and 9.2 ms. So no cost showed, but a small one could hide in that noise. The tables have not been rerun on a quiet machine.
+
 ### Appending to the log
 
 Measured on the same machine and day, but **on battery** at 82% charge, with load averages of 5 to 7 and `BTLEServer` again using a whole core. The figures are the middle one of three runs, with the lowest and highest.
@@ -326,6 +340,6 @@ One run of each, on the laptop [above](#the-machine), on mains power. The viewer
 ## What these numbers do not show
 
 - **No tail latency worth quoting.** A laptop running macOS cannot keep a program on one core or keep other work off it, so the slowest 1 in 1,000 measures the machine as much as the code. The load test reports it, but figures to rely on wait for Linux in stage 4.
-- **No full day.** The slice ends at 04:07, before normal trading, and its books are small. The stage 1 speed target is still to be checked on a full day.
+- **Only one full day,** and not on a quiet machine.
 - **Not real traffic.** The mix copies the counts of each kind, not which orders real traders cancel, how prices move or how messages bunch together.
 - **No network.** The benchmarks of the book and the replay path run as fast as they can on one thread, and the load test never leaves the laptop.

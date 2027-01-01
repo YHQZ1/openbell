@@ -151,10 +151,12 @@ To delete the middle one, look up its position, then point 0 and 2 at each other
 
 | Action | Feed messages | Effect |
 |---|---|---|
-| `add` | `A`, `F` | Joins the back of the queue at its price |
+| `add` | `A`, `F` | Joins the queue at its price, behind every lower order number |
 | `reduce` | `E`, `C`, `X` | Takes shares away and keeps the place in line. At zero, it deletes the order |
 | `delete` | `D` | Unlinks the order. If it was the last one at its price, the price goes too |
-| `replace` | `U` | Deletes the old order and adds the new one at the back |
+| `replace` | `U` | Deletes the old order and adds the new one, which normally puts it at the back |
+
+**Finding the place in line.** `add` starts at the back and steps forward past any order with a higher number. Numbers almost always rise, so it normally stops at once. Around the opening, real Nasdaq data announces [older orders late](stage-1-replay.md#what-it-taught-us), and then it walks. The walk is as long as the number of newer orders at that price.
 
 **Every check comes before the first change.** That is how a refused action leaves the book untouched.
 

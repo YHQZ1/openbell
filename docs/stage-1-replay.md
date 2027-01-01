@@ -12,7 +12,7 @@ ITCH doesn't send the book. It sends every change, and we rebuild the book ourse
 
 | Type | Bytes | Meaning | What we do |
 |---|---|---|---|
-| `A` / `F` | 36 / 40 | New order | Add it at the back of its price line |
+| `A` / `F` | 36 / 40 | New order | Add it to its price line, in order of order number |
 | `E` | 31 | Order executed | Subtract shares, and remove the order at zero |
 | `C` | 36 | Executed at a different price | Same, but record the given price |
 | `X` | 23 | Partly cancelled | Subtract shares |
@@ -40,14 +40,15 @@ In the sample file, each message starts with a 2-byte length. I decoded the star
 | Piece | Rust type | Why |
 |---|---|---|
 | Prices, in order | `BTreeMap` for each side | Stays sorted, so the best price is at one end |
-| Queue at each price | Linked list, using positions in a `Vec` | First in, first out, and removing from the middle does not search or shift |
+| Queue at each price | Linked list, using positions in a `Vec` | Lowest order number first, and removing from the middle does not search or shift |
 | Finding an order | `HashMap` from order number to position | Cancels give only the order number |
 
 The `Vec` owns every order and the links are plain numbers, which avoids shared ownership. Freed positions are reused.
 
 **Behaviour:**
 
-- A replaced order gets its new number and goes to the back of the queue at its new price. It keeps its side and stock.
+- Orders at one price queue by order number, not by when the feed announced them. The two differ only around the opening: see the [full day](#the-full-day).
+- A replaced order gets its new number, which decides its place at its new price. New numbers are higher, so it normally goes to the back. It keeps its side and stock.
 - An order at zero shares is removed, and so is a price with no orders.
 - Executing and cancelling do the same thing to the book, so both use one action, `reduce`.
 - Adding, replacing or removing zero shares returns an error. It would mean the feed or our reading of it is wrong.
@@ -65,9 +66,9 @@ We start simple, measure, and only then optimise.
 
 **Messages that do not fit.** An unknown order, a repeated order number, too many shares or zero shares means the feed or our reading of it is wrong. The replay counts each kind, shows the first one, carries on, and exits with an error at the end.
 
-**Priority check.** Before each execution (`E` or `C`) is applied, we ask whether that order is first in line at the best price on its side. We report how many were, as a count and a percentage rounded down. An exception is not an error, because real markets have legitimate ones, for example when an auction trades many orders at one price.
+**Priority check.** Before each execution (`E` or `C`) is applied, we ask whether that order is first in line at the best price on its side. We report how many were, as a count and a percentage rounded down. Executions of an order at the best price, but at a better price than the order showed, are counted on their own. So are all the others. An exception is not an error, because real markets have legitimate ones, for example when an auction trades many orders at one price.
 
-**Locked and crossed check.** After each accepted change, we compare that stock's best bid and best ask. Equal ([locked](finance.md#the-order-book)) and above (crossed) are counted separately. Neither fails the run.
+**Locked and crossed check.** After each accepted change, we compare that stock's best bid and best ask. Equal ([locked](finance.md#the-order-book)) and above (crossed) are counted separately. Either one while the stock is halted, paused or taking quotes only goes into a third count, because orders are then collected without being matched. None of them fails the run.
 
 **State hash.** One 64-bit number that stands for every waiting order in every book. Each order becomes 19 bytes, all big-endian:
 
@@ -83,7 +84,9 @@ Stocks go in `locate` order, bids before asks, and each side in priority order. 
 
 **Why FNV-1a.** It is a few lines with no dependency, and it is fully defined, so it gives the same result on every machine and Rust version. The standard library's default hasher promises neither. Every record has the same length, so two different lists of orders never produce the same bytes. Two different byte streams can still share a hash. That is very unlikely by accident, but FNV is not secure against someone trying to cause it.
 
-The hash covers the final books only, not symbols, trades or the counts above.
+The hash covers the books only, not symbols, trades or the counts above.
+
+It is printed at the end and at the start of each hour. The hourly ones matter for a full day, because the books are empty at the end of it and every empty market has the same hash.
 
 ### Live view, first version
 
@@ -128,20 +131,70 @@ cargo run --release -p openbell-marketdata -- data/07302019-slice.gz --from 04:0
 
 ## Done when
 
-- [ ] Every message in a full day parses, and unknown types are counted rather than hidden.
-- [ ] No update refers to an order we don't have, and no order goes below zero shares.
-- [ ] Two runs on the same file give the same final state hash.
-- [ ] The best bid is never above the best ask during normal trading, or each exception is explained.
-- [ ] **Priority check:** for each execution, was that order first in line at the best price? We report the percentage and explain the exceptions.
-- [ ] The parser survives fuzzing, and the book passes randomised tests against a slow, obviously correct version.
-- [ ] Replay speed is measured and published. Target: over 1 million messages a second on one core.
-- [ ] The browser stays smooth on a busy stock at market open.
+- [x] Every message in a full day parses, and unknown types are counted rather than hidden.
+- [x] No update refers to an order we don't have, and no order goes below zero shares.
+- [x] Two runs on the same file give the same final state hash.
+- [x] The best bid is never above the best ask during normal trading, or each exception is explained.
+- [x] **Priority check:** for each execution, was that order first in line at the best price? We report the percentage and explain the exceptions.
+- [x] The parser survives fuzzing, and the book passes randomised tests against a slow, obviously correct version.
+- [x] Replay speed is measured and published. Target: over 1 million messages a second on one core.
+- [x] The browser stays smooth on a busy stock at market open.
+
+The evidence is in the next section, in [testing](testing.md) and in [benchmarks](benchmarks.md#a-full-day).
+
+## The full day
+
+30 December 2019, `12302019.NASDAQ_ITCH50.gz`, run on 1 January 2027.
+
+| | |
+|---|---|
+| Messages | 268,744,780, all parsed |
+| Changes to the books | 263,241,937, none refused |
+| Executions | 5,822,741 |
+| Orders left at the end | 0 |
+
+A separate C++ program rebuilt the same day. Its state hash matched ours at the start of every hour from 05:00 to 20:00, and so did a second run of ours.
+
+### What it taught us
+
+**An order's number decides its place in line, not when the feed announces it.** At first, 10,565 plain executions (`E`) hit an order that we did not have first. Every one of those orders had a lower number than the order we had in front, but had been announced later, around 09:30. Queueing by order number removed all 10,565. The quiet hour we had tested on has no such orders, which is why it did not show.
+
+### The executions that were not first in line
+
+After that change, 5,740,103 executions (98.58%) hit the first order in line. The other 82,638 are all `C` messages, which carry their own price:
+
+| Count | What they are |
+|---|---|
+| 82,345 | An order at the best price, traded at a better price than it showed: 82,078 by one cent, 267 by less |
+| 293 | Trades at exactly the price of an opening, closing or reopening auction, within 1.2 ms of it |
+
+An auction trades many orders at one price, so the second group is expected.
+
+The first group looks like orders willing to trade at a better price than they show. They would then be ahead of orders that are first on the visible book. **That is our reading of the numbers.** The feed does not say so.
+
+### Locked and crossed books
+
+| Count | When |
+|---|---|
+| 8,007 | The stock was halted, paused or taking quotes only |
+| 642 | Trading had just resumed after an auction, at most 1.2 ms earlier |
+
+In the second group, the feed is still listing the auction's trades one by one, so the book briefly holds orders that have already traded. No book was locked or crossed at any other time. Some of these are Nasdaq's own test stocks, such as `ZWZZT`.
+
+### The busiest minute on screen
+
+The terminal showed SPY from 09:29:57 in headless Chrome at 1440 by 900, on an Apple M3. It held 60 frames a second at 1x, 10x and 100x, and no frame took longer than 16.8 ms. Each speed was measured for 10 to 15 seconds. Safari, Firefox and phones have not been tried.
+
+### Not checked
+
+- Only this one full day has been run.
+- Auction messages are counted but not used, so auction volume is missing from the terminal.
 
 ## Getting the data
 
 Files are at `https://emi.nasdaq.com/ITCH/Nasdaq%20ITCH/`. The smallest full day I found is `12302019.NASDAQ_ITCH50.gz`, at 3.5 GB.
 
-The server was slow when I tested it, at about 90 KB/s. At that speed the file takes around 11 hours, so download it overnight with resume enabled. Until then we use a small slice, which covers only the quiet early hours.
+The server was slow when I tested it, at about 90 KB/s. Use a download that can resume, and expect it to take most of a day. For quick checks we use a small slice, which covers only the quiet early hours.
 
 Data files stay out of git.
 

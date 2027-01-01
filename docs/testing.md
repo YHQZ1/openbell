@@ -42,7 +42,7 @@ A test is added together with the code it covers, never as an empty placeholder.
 | **Property** | Does it hold for any input? | `tests/`, with `proptest` | Parser never panics, book and matching engine match simple, slow versions | Every new crate |
 | **Fuzz** | Can hostile input break it? | `fuzz/` | Every decoder: ITCH, OUCH, SoupBinTCP and the frame reader | Every new decoder |
 | **Regression** | Did an old bug return? | Beside the related tests | Price priority, cancelled orders, partial fills, and the engine's [lessons](lessons-from-v1.md) | Every bug we fix, plus each remaining bug in [lessons-from-v1](lessons-from-v1.md) |
-| **Replay** | Same input, same result? | `tests/` in `bins/replay` and `crates/engine` | State hash and engine fingerprint, each with a value pinned | A full day, run locally |
+| **Replay** | Same input, same result? | `tests/` in `bins/replay` and `crates/engine` | State hash and engine fingerprint, each with a value pinned. A [full day](stage-1-replay.md#the-full-day), run by hand | Every change to the book or the parser |
 | **End-to-end** | Does an order travel through the whole system? | `tests/` in each program | A recorded file through the real service to a WebSocket client, orders through the real exchange, and bots trading on it | The terminal on our exchange |
 | **Load** | How does it behave under heavy traffic? | `bins/bots`, `benches/` in each crate | [Order book and replay benchmarks](benchmarks.md), and [the exchange under load](benchmarks.md#the-exchange-under-load) | Linux in stage 4 |
 | **Crash and chaos** | Is anything lost when machines fail? | `crates/sim`, `tests/` | [The log](#crash-tests-for-the-log) and [the exchange](#crash-tests-for-the-exchange) | Stage 3 |
