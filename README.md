@@ -25,8 +25,9 @@ Three promises, each of which has to be proven by a test before it is claimed he
 | Order book for one stock: add, execute, cancel, delete, replace, best prices and depth | Working |
 | Trading terminal in the browser: order book, price chart, depth heatmap and recent trades | Working, on a recorded file or on simulated data |
 | Market data service: plays a recorded file to the terminal over a WebSocket, with pause, restart and 1x, 10x or 100x speed | Working, tried only on the quiet hour before the market opens |
-| Exchange: takes orders over OUCH, saves each one before acting on it, matches them, moves cash and shares, and publishes an ITCH feed. After being killed it restarts from its log with the same state | Working on one machine, used so far only by tests |
-| Trading bots, login for people, replication | Not built |
+| Exchange: takes orders over OUCH, saves each one before acting on it, matches them, moves cash and shares, and publishes an ITCH feed. After being killed it restarts from its log with the same state | Working on one machine |
+| Trading bots: market makers and takers that log in over OUCH and trade five invented stocks with each other | Working, on that exchange |
+| Our own market in the terminal, login for people, replication | Not built |
 
 Output from the first part of a real 2019 trading day:
 
@@ -69,13 +70,13 @@ cargo run --release -p openbell-replay -- data/12302019.NASDAQ_ITCH50.gz
 
 The program exits with an error if the file is incomplete, a message fails to decode, or a message does not fit the order book.
 
-To start the exchange with two made-up accounts:
+To start the exchange with seven bots trading on it:
 
 ```bash
-cargo run --release -p openbell-exchange -- --config bins/exchange/example.json --log data/openbell.log
+./scripts/market.sh
 ```
 
-It takes orders on port 7900 and sends its feed on port 7901, on this computer only. Nothing in this repository sends it orders yet, apart from the tests. The [code guide](docs/code-guide.md) explains its options.
+It prints prices and trades every ten seconds until you press Ctrl-C. The exchange takes orders on port 7900 and sends its feed on port 7901, on this computer only. The [code guide](docs/code-guide.md#the-bots) explains how the bots decide and how to run each part alone.
 
 To open the terminal you need [Node](https://nodejs.org) 22.12 or newer and [pnpm](https://pnpm.io). On its own it shows invented companies and prices.
 
@@ -101,7 +102,7 @@ VITE_MARKET_SOURCE=replay pnpm --dir web dev
 
 ## Design
 
-This is the target. Only the ITCH format, the order book, replay, and a WebSocket service with its terminal exist so far.
+This is the target. So far one exchange runs as a single program, with bots trading on it. The replicas, ledger and surveillance do not exist, and the terminal plays recordings, not our own market.
 
 ```mermaid
 flowchart TD
@@ -146,6 +147,7 @@ crates/book/       order book for one stock, as a library
 crates/engine/     matching, accounts and money, as a library
 crates/sequencer/  the log that numbers and saves every message, as a library
 bins/exchange/     the exchange itself
+bins/bots/         trading bots and the load test
 bins/replay/       reads recorded market data
 bins/marketdata/   plays a recorded file to the terminal
 scripts/check.sh   every quality check in one command

@@ -1,6 +1,6 @@
 # Benchmarks
 
-How fast the [order book](code-guide.md#the-order-book) and the replay path are, and where the time goes. Measured on 1 January 2027. One change has been made because of these figures: [stocks are kept in a list](#stocks-in-a-list-instead-of-a-tree).
+How fast the [order book](code-guide.md#the-order-book) and the replay path are, [the exchange under load](#the-exchange-under-load), and where the time goes. Measured on 1 January 2027. One change has been made because of these figures: [stocks are kept in a list](#stocks-in-a-list-instead-of-a-tree).
 
 ## Running them
 
@@ -57,6 +57,10 @@ There is no decompression and no file reading in any of them. The state hash is 
 [crates/sequencer/benches/append.rs](../crates/sequencer/benches/append.rs) appends one batch after another to a real file in a temporary folder and waits for each to be confirmed. Every entry is 48 bytes, and a batch holds 1, 10, 100 or 1,000 of them. Creating the file is not timed.
 
 ## The machine
+
+For the exchange under load and the bots, the same laptop was on mains power. A system process (`BTLEServer`) was using a whole core, and a large download was running, using little processor time. Load averages were about 2.5 before the load test and rose as high as 10 during it. During the later part of the 30-minute bot run, a stuck test process also used a core.
+
+For the other benchmarks:
 
 | | |
 |---|---|
@@ -203,9 +207,88 @@ Every changed copy in these two experiments gave the same state hash on the real
 
 Removing the comparison of best bid and best ask after each change took `mix/market` from 14.26 to 13.68 ms, about 4%. The check is cheap.
 
+## The exchange under load
+
+`openbell-load` starts the real exchange and sends it new orders [on a fixed timetable](code-guide.md#the-load-test). Each delay runs from when the order was due to when its "accepted" reply arrived, so it includes waiting for the disk.
+
+```bash
+cargo build --release -p openbell-exchange -p openbell-bots
+```
+
+```bash
+./target/release/openbell-load --rates 1000,50000,200000,300000,400000 --clients 2,8,32 --seconds 5
+```
+
+### How to read them
+
+- **These are not comparable with a real exchange.** The clients and the exchange share one laptop, talk over its loopback interface and compete for its cores. Disk syncs are [macOS full flushes](log-format.md#what-syncing-does).
+- **Orders are all new orders**, on four stocks, priced within 5 cents of $100, 1 to 100 shares, half day and half immediate-or-cancel. There are no cancels or replacements, and in real markets most orders are cancelled.
+- **Each run is 5 seconds on an empty log.** Nothing here shows what hours of load do. The exchange keeps every reply and feed message in memory; it held 531 MB partway through one 8-second run at 600,000 a second.
+- **Kept up** means every order was answered and 99 in 100 within 100 ms.
+
+### Results
+
+The middle of three passes, on mains power. Delays are in milliseconds. "Sent late" is how far behind its own timetable the load test sent 99 in 100 orders, and the delays include it.
+
+| Clients | Orders a second | Answered a second | Median | p99 | p99 lowest to highest | p99.9 | Max | Sent late p99 | Kept up |
+|---|---|---|---|---|---|---|---|---|---|
+| 2 | 1,000 | 998 | 5.6 | 6.7 | 6.6 to 6.7 | 12.6 | 14.7 | 0.97 | 3 of 3 |
+| 2 | 50,000 | 49,978 | 3.6 | 6.0 | 5.9 to 6.0 | 10.3 | 11.2 | 0.02 | 3 of 3 |
+| 2 | 200,000 | 199,863 | 3.3 | 7.5 | 7.5 to 7.7 | 16.0 | 18.6 | 0.03 | 3 of 3 |
+| 2 | 300,000 | 299,868 | 4.6 | 17.3 | 9.3 to 19.0 | 23.0 | 25.5 | 0.07 | 3 of 3 |
+| 2 | 400,000 | 398,021 | 5.5 | 148 | 128 to 308 | 151 | 153 | 60 | 0 of 3 |
+| 8 | 1,000 | 998 | 6.3 | 9.6 | 9.3 to 9.7 | 14.6 | 15.7 | 3.9 | 3 of 3 |
+| 8 | 50,000 | 49,970 | 4.3 | 6.1 | 6.0 to 6.1 | 11.7 | 15.4 | 0.07 | 3 of 3 |
+| 8 | 200,000 | 199,849 | 3.5 | 9.6 | 8.8 to 9.9 | 20.4 | 30.0 | 0.10 | 3 of 3 |
+| 8 | 300,000 | 299,804 | 4.0 | 17.5 | 16.8 to 25.1 | 42.3 | 50.4 | 0.22 | 3 of 3 |
+| 8 | 400,000 | 399,619 | 125 | 373 | 162 to 694 | 409 | 418 | 47 | 0 of 3 |
+| 32 | 1,000 | 999 | 8.5 | 15.3 | 15.2 to 15.7 | 17.2 | 20.3 | 10 | 3 of 3 |
+| 32 | 50,000 | 49,978 | 3.0 | 6.3 | 6.3 to 6.3 | 12.4 | 16.3 | 0.31 | 3 of 3 |
+| 32 | 200,000 | 199,814 | 3.8 | 10.9 | 10.0 to 10.9 | 22.4 | 34.4 | 0.18 | 3 of 3 |
+| 32 | 300,000 | 299,785 | 4.9 | 30.3 | 27.8 to 189 | 54.8 | 133 | 1.0 | 2 of 3 |
+| 32 | 400,000 | 379,386 | 194 | 761 | 471 to 1,014 | 851 | 914 | 1.7 | 0 of 3 |
+
+Every order in every run was answered, and none was rejected. After each run the [checks](code-guide.md#the-load-test) passed: cash and shares balanced, and the feed rebuilt the engine's books.
+
+- **Highest rate kept up in all three passes:** 300,000 a second with 2 or 8 clients, and 200,000 with 32.
+- **Past that it falls behind.** In single runs of 600,000 and 800,000 a second it answered between 318,000 and 378,000 a second, and delays grew to several seconds.
+- **At 1,000 a second the load test itself adds delay.** With 32 clients each one sleeps 32 ms between orders, and macOS wakes it up to 10 ms late.
+- A separate pass of 10-second runs at 1,000 to 200,000 a second kept up at every point.
+
+### Where the time goes
+
+**Measured:** macOS `sample` watched the exchange for 4 seconds while 8 clients offered 600,000 a second. Of the engine thread's samples:
+
+| Doing | Share |
+|---|---|
+| Waiting for the disk to confirm a batch (`fcntl`) | 76% |
+| Matching (`Engine::apply`) | 12% |
+| Encoding and storing replies and the feed | 6% |
+| Everything else, including reading the clock and writing | 6% |
+
+**Explanation, fitting the figures but not tested by a change:** a batch holds at most [1,000 messages](code-guide.md#threads-and-queues) and the next cannot start until the disk confirms it. At about [2.6 ms a sync](#appending-to-the-log), that alone allows at most 385,000 a second, before any matching. So the disk wait and the batch limit set the ceiling. A larger limit would be the first experiment. It is not made here.
+
+## The bots over 30 minutes
+
+The seven bots of [`market.json`](../bins/bots/market.json) ran against the exchange for 30 minutes, sampling the books ten times a second.
+
+| | |
+|---|---|
+| Requests sent, and rejected | 197,238, and 0 |
+| Trades | 66,987, about 37 a second |
+| Samples where a book lacked bids or asks | 0 of about 18,000 for each stock |
+| Widest spread seen | 10 cents |
+| Furthest a last price got from its stock's starting price | 7%, on the cheapest stock |
+| Fewest price levels on a side | 3 |
+| Lowest cash of a taker, of $10,000,000 | $9,042,646 |
+| Shares of one stock held by a taker, of 10,000 at the start | 6,520 to 13,490 |
+| Log size at the end | 11.5 MB |
+
+Takers pay the spread on every trade, so their play money would run out in the end. This run does not show how long that takes. The exchange was not restarted during it; [tests](testing.md#tests-for-the-bots) do that.
+
 ## What these numbers do not show
 
-- **No tail latency.** A laptop running macOS cannot keep a program on one core or keep other work off it, so the slowest 1 in 1,000 would measure the machine more than the code. Those figures wait for Linux in stage 4.
+- **No tail latency worth quoting.** A laptop running macOS cannot keep a program on one core or keep other work off it, so the slowest 1 in 1,000 measures the machine as much as the code. The load test reports it, but figures to rely on wait for Linux in stage 4.
 - **No full day.** The slice ends at 04:07, before normal trading, and its books are small. The stage 1 speed target is still to be checked on a full day.
 - **Not real traffic.** The mix copies the counts of each kind, not which orders real traders cancel, how prices move or how messages bunch together.
-- **No speed under a live load.** Everything runs as fast as it can on one thread, with no network and no waiting clients.
+- **No network.** The benchmarks of the book and the replay path run as fast as they can on one thread, and the load test never leaves the laptop.

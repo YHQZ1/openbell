@@ -278,9 +278,9 @@ fn every_kind_of_reply_reaches_the_right_client() {
         }
     ));
 
+    let published = feed.messages(12);
     exchange.kill();
     let rebuilt = rebuild(&home.log(), home.day);
-    let published: Vec<_> = feed.messages(rebuilt.feed.len());
     assert_eq!(published, rebuilt.feed);
     assert_same_books(&rebuilt.engine, &published);
     assert_nothing_made_or_lost(&rebuilt.engine);

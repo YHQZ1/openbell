@@ -690,6 +690,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "openbell-bots"
+version = "0.1.0"
+dependencies = [
+ "openbell-engine",
+ "openbell-protocol",
+ "openbell-replay",
+ "openbell-sequencer",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "openbell-engine"
 version = "0.1.0"
 dependencies = [
