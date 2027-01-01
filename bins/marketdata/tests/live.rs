@@ -403,6 +403,7 @@ fn a_viewer_follows_the_chosen_stock_into_a_new_day() {
     board.lost(ms(3_000));
     board.new_day();
     board.joined(b"OB20270103", 4, ms(3_100));
+    hear(&mut board, 3_100, directory(1, FOUR, "MSFT"));
     let catching_up = watcher.messages(&mut board, ms(3_100));
     assert_eq!(feed_state(&catching_up), Some(FeedState::CatchingUp));
     assert!(update(&catching_up).samples.is_empty());
@@ -412,13 +413,6 @@ fn a_viewer_follows_the_chosen_stock_into_a_new_day() {
             .iter()
             .any(|message| matches!(message, Outgoing::Stock { .. }))
     );
-
-    hear(&mut board, 3_150, directory(1, FOUR, "MSFT"));
-    let one_listed = watcher.messages(&mut board, ms(3_150));
-    assert!(one_listed.iter().all(|message| match message {
-        Outgoing::Update(update) => update.samples.is_empty(),
-        _ => true,
-    }));
 
     for message in [
         directory(2, FOUR, "AAPL"),
