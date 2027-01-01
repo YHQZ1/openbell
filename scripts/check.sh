@@ -13,9 +13,10 @@ step() { printf '\n== %s\n' "$1"; }
 
 step "formatting"
 cargo fmt --all --check
+cargo fmt --manifest-path fuzz/Cargo.toml --check
 
 step "no comments"
-if grep -rnE '(^|[[:space:]])(//|/\*)' --include='*.rs' crates bins; then
+if grep -rnE '(^|[[:space:]])(//|/\*)' --include='*.rs' crates bins fuzz/fuzz_targets; then
   echo "remove the comments above"
   exit 1
 fi
