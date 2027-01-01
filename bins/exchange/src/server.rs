@@ -1,4 +1,3 @@
-use std::collections::BTreeMap;
 use std::fmt;
 use std::io::{self, Write};
 use std::net::{SocketAddr, TcpListener};
@@ -7,24 +6,23 @@ use std::sync::Arc;
 use std::sync::mpsc::sync_channel;
 use std::thread::{self, JoinHandle};
 
-use openbell_engine::{DecodeError, RULES_VERSION};
-use openbell_sequencer::{Disk, Header, Log};
+use openbell_engine::DecodeError;
+use openbell_sequencer::Disk;
 
 use crate::clock::Day;
-use crate::config::Config;
+use crate::config::{Config, ConfigError};
 use crate::gateway::{Gateway, Port};
-use crate::market::{Market, Streams};
-use crate::stream::Stream;
+use crate::market::{Market, Started};
 
 const COMMANDS_WAITING: usize = 1_024;
 
 pub type Clock = Box<dyn FnMut() -> u64 + Send>;
 
 pub struct Options {
-    pub log: PathBuf,
-    pub day: Day,
+    pub logs: PathBuf,
     pub orders: TcpListener,
     pub feed: TcpListener,
+    pub door: Option<TcpListener>,
     pub clock: Clock,
     pub trace: Option<Box<dyn Write + Send>>,
 }
@@ -34,6 +32,9 @@ pub enum Error {
     Log(openbell_sequencer::Error),
     Command(DecodeError),
     SetupChanged,
+    Folder(io::Error),
+    LaterDay(Day),
+    NewDay(ConfigError),
     Network(io::Error),
     Trace(io::Error),
     Panicked,
@@ -49,6 +50,12 @@ impl fmt::Display for Error {
                 "the stocks, accounts or deposits in the config differ from the ones this log \
                  was started with",
             ),
+            Self::Folder(error) => write!(f, "the folder of logs: {error}"),
+            Self::LaterDay(day) => write!(
+                f,
+                "there is already a log for {day}, which is after today by this clock"
+            ),
+            Self::NewDay(error) => write!(f, "cannot open the new day: {error}"),
             Self::Network(error) => write!(f, "network: {error}"),
             Self::Trace(error) => write!(f, "cannot print fingerprints: {error}"),
             Self::Panicked => f.write_str("the engine thread failed"),
@@ -68,6 +75,7 @@ impl From<openbell_sequencer::Error> for Error {
 pub struct Server {
     pub orders: SocketAddr,
     pub feed: SocketAddr,
+    pub door: Option<SocketAddr>,
     pub session: String,
     pub messages: u64,
     pub fingerprint: u64,
@@ -76,53 +84,50 @@ pub struct Server {
 }
 
 impl Server {
-    pub fn start<D>(disk: &D, config: Config, options: Options) -> Result<Self, Error>
+    pub fn start<D>(disk: D, config: Config, options: Options) -> Result<Self, Error>
     where
-        D: Disk,
+        D: Disk + Send + 'static,
         D::File: Send + 'static,
     {
-        let header = Header {
-            trading_day: options.day.number(),
-            rules_version: RULES_VERSION,
-        };
-        let exists = disk
-            .exists(&options.log)
-            .map_err(openbell_sequencer::Error::Io)?;
-        let log = if exists {
-            Log::open_on(disk, &options.log, header)?
-        } else {
-            Log::create_on(disk, &options.log, header)?
-        };
-        let discarded_bytes = log.discarded_bytes();
-
-        let streams = Arc::new(Streams {
-            replies: config
-                .accounts
-                .iter()
-                .map(|&(account, _)| (account, Stream::default()))
-                .collect::<BTreeMap<_, _>>(),
-            feed: Stream::default(),
-        });
-        let market = Market::recover(
-            log,
-            &config.setup,
-            Arc::clone(&streams),
+        let Started {
+            market,
+            current,
+            discarded_bytes,
+        } = Market::start(
+            disk,
+            options.logs,
+            config.setup.clone(),
+            config.accounts.iter().map(|&(account, _)| account).collect(),
             options.clock,
             options.trace,
         )?;
 
-        let session = format!("OB{}", options.day);
+        let session = current.get().session.clone();
         let (commands, waiting) = sync_channel(COMMANDS_WAITING);
-        let gateway = Arc::new(Gateway::new(config, session.clone(), streams, commands));
+        let door_listener = options.door.filter(|_| config.door.is_some());
+        let gateway = Arc::new(Gateway::new(config, current, commands));
         let orders = options.orders.local_addr().map_err(Error::Network)?;
         let feed = options.feed.local_addr().map_err(Error::Network)?;
+        let door = door_listener
+            .as_ref()
+            .map(TcpListener::local_addr)
+            .transpose()
+            .map_err(Error::Network)?;
         let messages = market.messages();
         let fingerprint = market.fingerprint();
         let engine = thread::Builder::new()
             .name("engine".into())
             .spawn(move || market.run(&waiting))
             .map_err(Error::Network)?;
-        for (listener, port) in [(options.orders, Port::Orders), (options.feed, Port::Feed)] {
+        let listeners = [
+            (Some(options.orders), Port::Orders),
+            (Some(options.feed), Port::Feed),
+            (door_listener, Port::Door),
+        ];
+        for (listener, port) in listeners {
+            let Some(listener) = listener else {
+                continue;
+            };
             let gateway = Arc::clone(&gateway);
             thread::Builder::new()
                 .name("accept".into())
@@ -132,6 +137,7 @@ impl Server {
         Ok(Self {
             orders,
             feed,
+            door,
             session,
             messages,
             fingerprint,

@@ -4,6 +4,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use openbell_engine::{Account, Command, Engine, Event};
+use openbell_protocol::door::FIRST_ACCOUNT;
 use openbell_protocol::itch::Symbol;
 use serde::Deserialize;
 
@@ -12,13 +13,15 @@ const IDLE_TIMEOUT_MS: u64 = 15_000;
 const LONGEST_USERNAME: usize = 6;
 const LONGEST_PASSWORD: usize = 10;
 const UNITS_IN_A_DOLLAR: u64 = 10_000;
+pub(crate) const LAST_DOOR_ACCOUNT: u32 = 999_999;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct File {
     stocks: Vec<String>,
     accounts: Vec<AccountEntry>,
-    feed: FeedEntry,
+    feed: LoginEntry,
+    door: Option<LoginEntry>,
     login_timeout_ms: Option<u64>,
     idle_timeout_ms: Option<u64>,
 }
@@ -37,7 +40,7 @@ struct AccountEntry {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct FeedEntry {
+struct LoginEntry {
     username: String,
     password: String,
 }
@@ -71,6 +74,7 @@ pub struct Config {
     pub(crate) setup: Vec<Command>,
     pub(crate) accounts: Vec<(Account, Credential)>,
     pub(crate) feed: Credential,
+    pub(crate) door: Option<Credential>,
     pub(crate) login_timeout: Duration,
     pub(crate) idle_timeout: Duration,
 }
@@ -83,6 +87,8 @@ pub enum ConfigError {
     Username(String),
     Password(String),
     SameUsername(String),
+    AccountNumber(u32),
+    ReservedUsername(String),
     TooMuchMoney(u32),
     Timeout,
     Setup(String),
@@ -111,6 +117,15 @@ impl fmt::Display for ConfigError {
             Self::SameUsername(username) => {
                 write!(f, "the username '{username}' is used twice, ignoring case")
             }
+            Self::AccountNumber(account) => write!(
+                f,
+                "account {account} is not from 1 to {}",
+                FIRST_ACCOUNT - 1
+            ),
+            Self::ReservedUsername(username) => write!(
+                f,
+                "the username '{username}' is kept for the account with that number"
+            ),
             Self::TooMuchMoney(account) => {
                 write!(f, "account {account} has too many dollars")
             }
@@ -123,6 +138,11 @@ impl fmt::Display for ConfigError {
 impl std::error::Error for ConfigError {}
 
 impl Config {
+    #[must_use]
+    pub fn has_door(&self) -> bool {
+        self.door.is_some()
+    }
+
     pub fn load(path: &Path) -> Result<Self, ConfigError> {
         let text =
             std::fs::read_to_string(path).map_err(|error| ConfigError::Read(error.to_string()))?;
@@ -145,6 +165,12 @@ impl Config {
         }
         let mut accounts: Vec<(Account, Credential)> = Vec::new();
         for entry in file.accounts {
+            if !(1..FIRST_ACCOUNT).contains(&entry.id) {
+                return Err(ConfigError::AccountNumber(entry.id));
+            }
+            if door_account(entry.username.as_bytes()).is_some() {
+                return Err(ConfigError::ReservedUsername(entry.username));
+            }
             let account = Account(entry.id);
             let taken = accounts
                 .iter()
@@ -172,7 +198,13 @@ impl Config {
         setup.push(Command::OpenMarket);
         try_out(&setup)?;
 
+        let door = file
+            .door
+            .map(|entry| Credential::new(entry.username, entry.password))
+            .transpose()?;
+
         Ok(Self {
+            door,
             setup,
             accounts,
             feed: Credential::new(file.feed.username, file.feed.password)?,
@@ -202,7 +234,17 @@ fn symbol(name: &str) -> Result<Symbol, ConfigError> {
     Ok(Symbol(symbol))
 }
 
-fn try_out(setup: &[Command]) -> Result<(), ConfigError> {
+pub(crate) fn door_account(username: &[u8]) -> Option<Account> {
+    if username.first() == Some(&b'0') || !username.iter().all(u8::is_ascii_digit) {
+        return None;
+    }
+    let number = std::str::from_utf8(username).ok()?.parse().ok()?;
+    (FIRST_ACCOUNT..=LAST_DOOR_ACCOUNT)
+        .contains(&number)
+        .then_some(Account(number))
+}
+
+pub(crate) fn try_out(setup: &[Command]) -> Result<(), ConfigError> {
     let mut engine = Engine::default();
     let mut events = Vec::new();
     for command in setup {

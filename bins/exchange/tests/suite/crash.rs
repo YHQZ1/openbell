@@ -11,6 +11,7 @@ use openbell_protocol::ouch::{Inbound, Outbound, TimeInForce};
 use openbell_protocol::soup::ClientPacket;
 
 use crate::common::{
+    States, 
     BINARY, Client, Exchange, FEED, Home, USERS, assert_nothing_made_or_lost, assert_same_books,
     cancel, decode_replies, encode, enter, next_message, rebuild, replace,
 };
@@ -109,14 +110,14 @@ fn send_until_cut_off(socket: TcpStream, mut random: Random, mut trader: Trader)
 struct World {
     traders: [Trader; 3],
     feed: Vec<Vec<u8>>,
-    states: BTreeMap<u64, String>,
+    states: States,
 }
 
 impl World {
     fn check_states(&mut self, exchange: &Exchange) {
         for (number, state) in exchange.states() {
             let before = self.states.entry(number).or_insert_with(|| state.clone());
-            assert_eq!(*before, state, "message {number} gave another state");
+            assert_eq!(*before, state, "message {number:?} gave another state");
         }
     }
 

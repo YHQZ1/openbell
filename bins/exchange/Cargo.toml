@@ -13,6 +13,7 @@ openbell-protocol.workspace = true
 openbell-sequencer = { path = "../../crates/sequencer" }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.158"
+sha2 = "0.10.9"
 
 [dev-dependencies]
 openbell-replay.workspace = true

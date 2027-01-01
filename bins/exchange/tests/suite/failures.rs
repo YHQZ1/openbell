@@ -105,16 +105,25 @@ impl DiskFile for SwitchedFile {
     }
 }
 
-fn serve(home: &Home, log: &Path, switch: &Switch, clock: Clock) -> Server {
+fn serve(home: &Home, logs: &Path, switch: &Switch, clock: Clock) -> Server {
     let options = Options {
-        log: log.to_owned(),
-        day: home.day,
+        logs: logs.to_owned(),
         orders: TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap(),
         feed: TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap(),
+        door: None,
         clock,
         trace: None,
     };
-    Server::start(switch, Config::load(&home.config()).unwrap(), options).unwrap()
+    Server::start(
+        switch.clone(),
+        Config::load(&home.config()).unwrap(),
+        options,
+    )
+    .unwrap()
+}
+
+fn stopped_at(time: u64) -> Clock {
+    Box::new(move || time)
 }
 
 fn buy(user_ref: u32) -> openbell_protocol::ouch::Inbound {
@@ -125,7 +134,7 @@ fn buy(user_ref: u32) -> openbell_protocol::ouch::Inbound {
 fn nothing_is_sent_until_the_input_is_saved() {
     let home = Home::new();
     let switch = Switch::default();
-    let server = serve(&home, &home.log(), &switch, Box::new(|| 7));
+    let server = serve(&home, &home.logs(), &switch, stopped_at(home.at("000000") + 7));
     let asha = Client::join(server.orders, USERS[0], 1);
     let feed = Client::join(server.feed, FEED, 1);
     feed.messages(3);
@@ -146,7 +155,7 @@ fn nothing_is_sent_until_the_input_is_saved() {
 fn after_a_failed_sync_nothing_more_is_confirmed() {
     let home = Home::new();
     let switch = Switch::default();
-    let server = serve(&home, &home.log(), &switch, Box::new(|| 7));
+    let server = serve(&home, &home.logs(), &switch, stopped_at(home.at("000000") + 7));
     let asha = Client::join(server.orders, USERS[0], 1);
     let feed = Client::join(server.feed, FEED, 1);
     feed.messages(3);
@@ -181,7 +190,7 @@ fn a_burst_larger_than_the_queue_loses_nothing() {
     const ORDERS: u32 = 3_000;
     let home = Home::new();
     let switch = Switch::default();
-    let server = serve(&home, &home.log(), &switch, Box::new(|| 7));
+    let server = serve(&home, &home.logs(), &switch, stopped_at(home.at("000000") + 7));
     let asha = Client::join(server.orders, USERS[0], 1);
 
     switch.set(Syncs::Wait);
@@ -212,13 +221,14 @@ fn a_burst_larger_than_the_queue_loses_nothing() {
 #[test]
 fn replay_uses_the_time_in_the_log_even_if_the_clock_went_back() {
     let home = Home::new();
-    let mut time = 1_000_000;
+    let midnight = home.at("000000");
+    let mut time = midnight + 1_000_000;
     let backwards = Box::new(move || {
         time -= 1_000;
         time
     });
     let switch = Switch::default();
-    let server = serve(&home, &home.log(), &switch, backwards);
+    let server = serve(&home, &home.logs(), &switch, backwards);
     let asha = Client::join(server.orders, USERS[0], 1);
     let feed = Client::join(server.feed, FEED, 1);
     asha.send(&buy(1));
@@ -236,9 +246,10 @@ fn replay_uses_the_time_in_the_log_even_if_the_clock_went_back() {
         .collect();
     assert_eq!(times, [999_000, 999_000]);
 
-    let copy = home.folder.path().join("copy.log");
-    std::fs::copy(home.log(), &copy).unwrap();
-    let again = serve(&home, &copy, &Switch::default(), Box::new(|| 0));
+    let copy = home.folder.path().join("copy");
+    std::fs::create_dir(&copy).unwrap();
+    std::fs::copy(home.log(), copy.join(home.log().file_name().unwrap())).unwrap();
+    let again = serve(&home, &copy, &Switch::default(), stopped_at(midnight));
     let asha = Client::join(again.orders, USERS[0], 1);
     assert_eq!(asha.messages(2), [first, second].concat());
     let feed = Client::join(again.feed, FEED, 1);
