@@ -97,3 +97,19 @@ fn only_pages_from_this_computer_may_connect() {
         assert!(!local_origin(origin), "{origin}");
     }
 }
+
+#[test]
+fn a_bad_config_error_says_where_but_never_what() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("exchange.json");
+    std::fs::write(
+        &path,
+        "{\"feed\":\n{\"username\":\"feed\",\"password\":1234567}}",
+    )
+    .unwrap();
+    let error = openbell_marketdata::feed_login(&path)
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("line 2, column"), "{error}");
+    assert!(!error.contains("1234567"), "{error}");
+}
