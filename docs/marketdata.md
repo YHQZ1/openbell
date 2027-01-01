@@ -1,6 +1,6 @@
 # Market data messages
 
-What `bins/marketdata` and the terminal say to each other over a WebSocket, version 1. Why it works this way is in the [stage 1 design](stage-1-replay.md#live-view-first-version).
+What `bins/marketdata` and the terminal say to each other over a WebSocket, version 1. The service either replays a file, [as designed in stage 1](stage-1-replay.md#live-view-first-version), or follows our own exchange in [live mode](#live-mode). What follows describes replay, and the last section says what live mode changes.
 
 ## Connection
 
@@ -54,3 +54,41 @@ A **sample** is the book and volume at a multiple of 500 ms of market time: `tim
 | `{"v":1,"type":"restart"}` | Back to the start time, not paused, same stock and speed |
 
 An unknown or badly formed message gets an `error` and changes nothing.
+
+## Live mode
+
+```bash
+cargo run --release -p openbell-marketdata -- --live --config target/market/exchange.json
+```
+
+[`./scripts/market.sh`](code-guide.md#running-them) does this for you, beside the exchange and the bots.
+
+| Option | Meaning |
+|---|---|
+| `--live` | Follow an exchange instead of playing a file |
+| `--config FILE` | The exchange's config. Only its feed username and password are read |
+| `--feed ADDRESS` | The exchange's feed, `127.0.0.1:7901` if left out |
+| `--port N` | As for replay |
+
+The password is never sent to a browser or printed, and it cannot be given on the command line.
+
+**One more message from the server**, sent after `hello` and again each time the state changes:
+
+| `type` | Fields |
+|---|---|
+| `feed` | `state` (`connecting`, `catching-up`, `live`, `lost` or `broken`), `date` of the trading day or `null`, and `reason`, a sentence when `broken` and `null` otherwise |
+
+The states are explained in the [code guide](code-guide.md#live-mode).
+
+**What differs from replay:**
+
+| Part | Live mode |
+|---|---|
+| Times | Milliseconds since midnight UTC of the trading day, by the exchange's clock |
+| `instruments` | Sent once `live`, and again if the list changes |
+| `update` | `paused` is `false`, `speed` is 1, `ended` is `null`, and `seeking` means catching up. None is sent while `connecting` or `broken` |
+| `pause`, `speed`, `restart` | Refused with a `bad-message` error |
+| Who sees what | Every viewer sees the same market. Joining gives the book now and the last 50 trades |
+| Viewers | Up to 1,024. The next gets `busy` |
+
+A viewer that reads too slowly misses versions of the book and trades beyond the newest 50. It never delays the others. How many viewers it serves in practice is in the [benchmarks](benchmarks.md#the-live-feed-to-viewers).

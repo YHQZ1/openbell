@@ -15,8 +15,8 @@ crates/engine, crates/sequencer, crates/protocol
 
 web/                          the terminal, in a browser
         | WebSocket
-bins/marketdata/src/          plays a file to each viewer
-        | uses
+bins/marketdata/src/          plays a file, or follows the running exchange
+        | uses                (live mode, and the bots, reach the exchange through crates/client)
 bins/replay/src/main.rs       opens the file, loops, prints the report
         | uses
 bins/replay/src/lib.rs        one book per stock, the checks and the state hash
@@ -231,18 +231,22 @@ It counts messages that fail to parse or do not fit a book and carries on, then 
 
 ## The market data service
 
-`bins/marketdata` plays a file to a browser. The [design](stage-1-replay.md#live-view-first-version) says what it does, and [marketdata.md](marketdata.md) lists the messages.
+`bins/marketdata` plays a file to a browser, or shows our own exchange [live](#live-mode). The [design](stage-1-replay.md#live-view-first-version) says what replay does, and [marketdata.md](marketdata.md) lists the messages.
 
 | File | What it holds | Touches sockets or clocks |
 |---|---|---|
 | `viewer.rs` | One viewer's replay: pacing, sampling, grouping, commands | No |
 | `replay.rs` | Reading messages one ahead, and applying them to a `Market` | No |
 | `wire.rs` | The messages, and turning them to and from JSON | No |
+| `live/board.rs` | Live mode: the books, trades and samples of the running exchange | No |
+| `live/watcher.rs` | Live mode: what one viewer has been sent | No |
+| `live/feed.rs` | Live mode: the one connection to the exchange | Yes |
+| `config.rs` | The feed login, from the exchange's config file | Files |
 | `options.rs` | Command line words and the date in a file name | No |
 | `server.rs` | The WebSocket, the limits, and one thread for each viewer | Yes |
 | `main.rs` | Starts the server | Yes |
 
-**Time is an argument.** `Viewer::tick` is told how much real time passed. It never reads a clock, so a test can say "100 ms passed" and check exactly what happened, without sleeping. Only `server.rs` looks at the real clock.
+**Time is an argument.** `Viewer::tick` is told how much real time passed. It never reads a clock, so a test can say "100 ms passed" and check exactly what happened, without sleeping. `Board` is told the time in the same way. Only `server.rs` and `live/feed.rs` look at the real clock.
 
 **Looking one message ahead.** The replay must stop before a message that is later than the current market time, so `Replay::peek` reads it and keeps it until `apply` takes it.
 
@@ -258,15 +262,43 @@ It counts messages that fail to parse or do not fit a book and carries on, then 
 
 **`use<>`** in `impl Read + use<>` says that the returned reader borrows nothing from the arguments, so it can outlive them.
 
-## The terminal's two sources
+### Live mode
 
-The screen only knows the `MarketSource` interface in [types.ts](../web/src/market/types.ts). `simulatedSource.ts` invents a market and `replaySource.ts` reads the service. `VITE_MARKET_SOURCE=replay` picks the second, and `VITE_MARKET_URL` changes its address.
+```
+exchange --(one feed connection)--> Board <--read by-- one Watcher per viewer --> browser
+```
+
+**One `Board`, many viewers.** The service logs in to the feed once. Every message changes the books in one `Board`, behind a lock. A viewer has no books and no queue of messages: its `Watcher` holds a few numbers saying what it has been sent, such as the id of the newest trade. About 60 times a second it takes the lock, compares those numbers with the board, and builds the messages.
+
+**So memory is bounded, and nobody waits for anybody.** A viewer costs one small struct and its socket. A slow one is not sent anything until its socket has room, and then gets the book as it is now: it skips the versions in between. The feed reader only ever waits for the lock, which is held while messages are built and never while they are written.
+
+**What the board keeps for each stock:** the newest 50 trades, for a viewer who joins late, and the newest 256 samples (128 seconds), for a viewer who falls behind. A late joiner starts with the book and the trades, not with old samples.
+
+**The five states**, sent to the terminal as a [`feed` message](marketdata.md#live-mode):
+
+| State | Meaning |
+|---|---|
+| `connecting` | Not yet logged in |
+| `catching-up` | Reading what was published before now. `behind` counts the messages left |
+| `live` | Up to date |
+| `lost` | The connection is gone. The last books stay, and market time stops |
+| `broken` | The exchange cannot be followed any more. The books are thrown away |
+
+**Only a live board takes samples,** so reading an hour of old messages does not invent an hour of chart. **Market time** is the newest timestamp on the feed plus the real time since it arrived, so the clock moves in a quiet market.
+
+**After a restart of the exchange** the [client](#the-client-library) asks for the next message it needs, so the books carry on where they were. A lost log or a new trading day ends in `broken`, and the service has to be restarted: a book built from two different histories would look right and be wrong.
+
+## The terminal's three sources
+
+The screen only knows the `MarketSource` interface in [types.ts](../web/src/market/types.ts). `simulatedSource.ts` invents a market and `serviceSource.ts` reads the service, replaying or live. `VITE_MARKET_SOURCE` picks `replay` or `live`, and `VITE_MARKET_URL` changes the service's address.
 
 | File | What it does |
 |---|---|
 | `wire.ts` | Checks every incoming message field by field. One that does not fit drops the connection |
-| `replaySource.ts` | Keeps the screen's state, reconnects with a delay that doubles up to 10 s, and asks again for the same stock, speed and pause |
+| `serviceSource.ts` | Keeps the screen's state, reconnects with a delay that doubles up to 10 s, and asks again for the same stock, speed and pause. A live source asks only for the stock |
 | `browserSocket.ts` | The only file that touches `WebSocket` and `setTimeout`, so tests use fakes |
+
+**A live market has no pause or speed,** so the controls are replaced by a sentence and Space does nothing. While the exchange or the service is gone, the book is dimmed (`isStale` in [status.ts](../web/src/view/status.ts)), so that old prices do not look current. "The exchange is back" shows for 5 seconds after it returns.
 
 ## The log
 
@@ -393,19 +425,42 @@ A client should send a heartbeat every second, as SoupBinTCP says. The server do
 
 Times come from the computer's clock. If it goes back, the log keeps the last time, and the engine is given the saved one.
 
+## The client library
+
+`crates/client` is the connection to the exchange that the bots and the market data service share.
+
+| File | What it holds |
+|---|---|
+| `connection.rs` | Logging in over SoupBinTCP, reading packets and sending them |
+| `follow.rs` | Reading one stream for as long as the program runs |
+
+`follow` starts a thread that calls a function with each piece of `News`: `Joined`, `Message`, `Lost` or `Failed`. To connect, and to connect again, it:
+
+1. Logs in once asking for a message number far in the future. The answer says where the stream now ends, so the caller knows how far behind it is.
+2. Logs in again asking for the last message it received, not the next one.
+3. Checks that the same bytes come back, then passes on what follows.
+
+Step 2 is how a replaced log is caught. A new log that has grown past the old one has a message with the next number, so asking only for that would carry on into a different market. Every message on a stream carries its timestamp, so a different history differs.
+
 ## The bots
 
 `bins/bots` holds two programs: `openbell-bots`, which makes a market, and `openbell-load`, which measures the exchange. Both are ordinary clients. They log in over SoupBinTCP, send OUCH and read the ITCH feed, and see nothing inside the exchange.
 
 ### Running them
 
-One command builds both, makes passwords, and starts the exchange and the bots:
+One command builds the programs, makes passwords, and starts the exchange, the market data service and the bots:
 
 ```bash
 ./scripts/market.sh
 ```
 
 Stop it with Ctrl-C. Running it again on the same UTC day carries on from the log. It keeps its files in `target/market`, or in a folder given as the first argument. Words after the folder go to the bots, for example `--seconds 60` or `--report 5`.
+
+To watch in a browser, start the terminal beside it and open the address it prints:
+
+```bash
+VITE_MARKET_SOURCE=live pnpm --dir web dev
+```
 
 To kill and restart the exchange under running bots, start the two by hand, from the repository folder:
 
@@ -441,7 +496,6 @@ No password is written in the repository. The bots read the money and shares the
 | `health.rs` | What is counted while they run | No |
 | `rng.rs` | A small random number generator with a seed | No |
 | `config.rs` | The two config files, and the team of bots they describe | Files |
-| `connection.rs`, `follow.rs` | Logging in, reading, and logging in again | Yes |
 | `run.rs` | The loop that ties them together | Yes |
 
 **Read `Maker::step` and `Portfolio` first.** A strategy is given the view and its portfolio, and returns the requests to send. It never reads a clock: one call is one step, and `run.rs` makes ten calls a second. So the same seed and the same inputs give the same orders. With a real exchange the inputs arrive at slightly different moments each time, so two live runs differ.
@@ -469,16 +523,15 @@ The exchange refuses an order the account cannot afford, and a bot should never 
 
 Replies are the only way a bot learns what happened. Each changes the portfolio, and one that cannot be true, such as a fill of an unknown order, stops the program.
 
-A request stays in `unanswered` until its reply arrives. After a reconnect the bot:
+A request stays in `unanswered` until its reply arrives. The [client library](#the-client-library) reconnects. Then the bot:
 
-1. Logs in once asking for a message number far in the future. The answer says where the exchange's replies now end.
-2. Logs in again asking for the next message it needs, and reads up to that point.
-3. Sends the unanswered requests again, unchanged, with the same numbers.
-4. Decides nothing new until its replies and the feed have both caught up.
+1. Reads its replies up to where they ended when it returned.
+2. Sends the unanswered requests again, unchanged, with the same numbers.
+3. Decides nothing new until its replies and the feed have both caught up.
 
-The [engine ignores a number it has handled](stage-2-exchange.md#how-orders-come-in), so step 3 is safe whether or not the request arrived the first time. A restarted bot program starts from message 1 and rebuilds its cash, shares, orders and next number from its own replies.
+The [engine ignores a number it has handled](stage-2-exchange.md#how-orders-come-in), so step 2 is safe whether or not the request arrived the first time. A restarted bot program starts from message 1 and rebuilds its cash, shares, orders and next number from its own replies.
 
-If the exchange ends before a message the bot has already received, its log was lost, and the bots stop. They also stop on a wrong password, or if the session has changed, as it does on a new trading day.
+If the exchange no longer has what the bot has already received, its log was lost, and the bots stop. They also stop on a wrong password, or if the session has changed, as it does on a new trading day.
 
 ### Threads
 
@@ -532,6 +585,10 @@ For each number of clients and each rate it starts a fresh exchange on free port
 | `bins/marketdata/tests/viewer.rs` | Pacing, sampling, grouping and commands, with time given by the test |
 | `bins/marketdata/tests/wire.rs`, `options.rs` | The messages against shared examples, command line words and origins |
 | `bins/marketdata/tests/service.rs` | The real service on a small generated file, over a real WebSocket |
+| `bins/marketdata/tests/live.rs` | The live board and watchers on feed bytes from a real engine, with time given by the test |
+| `bins/marketdata/tests/live_service.rs` | The live service against the real exchange: late and slow viewers, a kill and restart, a lost log, a new day |
+| `bins/marketdata/tests/measure.rs` | Delay and viewer count, [measured](benchmarks.md#the-live-feed-to-viewers) only when asked for |
+| `crates/client/tests/follow.rs` | Reconnecting to a pretend exchange, and refusing one that has a different history |
 | `crates/sequencer/tests/log.rs` | The file byte for byte, numbering, times, headers, limits and locking |
 | `crates/sequencer/tests/damage.rs` | A real file cut at every byte, every bit flipped, and damaged lengths |
 | `crates/sequencer/tests/crash/` | A pretend disk with power failures and failing calls, fixed cases and random ones |
