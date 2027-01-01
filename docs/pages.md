@@ -8,6 +8,7 @@ The pages in `web/` are what people see: a front page, the market with buying an
 | `/market` | The terminal, with a buy and sell ticket when the market is the live one | Only to trade |
 | `/portfolio` | Your account and your bot's, waiting orders, today's trades | Yes |
 | `/bot` | Make, replace and switch off the bot's key | Yes |
+| `/login-failed` | Why a login did not finish. The web service sends the browser here | No |
 
 ## Running them
 
@@ -23,7 +24,7 @@ and in another:
 pnpm --dir web live
 ```
 
-Open `http://127.0.0.1:5173`. Use that address exactly: `localhost` is a different origin to a browser, and the web service only takes orders from its own.
+Open `http://127.0.0.1:5173`. To a browser `localhost` is a different origin, where logging in would fail, so the pages' server sends it to this address.
 
 Without `bins/web/config.json`, the script starts no web service. The market can still be watched, and the pages say that the web service cannot be reached.
 
@@ -64,7 +65,7 @@ Leave the usernames and passwords of `door` and `feed` as they are. `market.sh` 
 | `src/view/` | Turning state into words and numbers. `colors.ts` holds every colour |
 | `src/ui/` | The React components, one per file |
 | `src/app/router.ts` | Which page an address is. About 30 lines, instead of a library |
-| `tools/` | `webConfig.js`, which `market.sh` runs |
+| `tools/` | `webConfig.js`, which `market.sh` runs, and `oneAddress.ts`, which sends `localhost` to the right address |
 
 `desk.ts` is the centre: one store that holds the login, the portfolio and the orders made in this page, and talks to the web service. The components only read it and call it. It takes `fetch`, the socket, the timers and the random ids as arguments, so tests drive it with fakes and never wait.
 

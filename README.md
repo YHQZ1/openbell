@@ -4,7 +4,7 @@
 
 Openbell is being built to take in orders, match buyers with sellers, publish every change, and keep running when machines fail. It uses the message formats Nasdaq publishes, so it can be tested against real market data.
 
-> **Status: stage 2 of 5.** Openbell runs its own exchange on one machine: bots send it orders, it matches them, and a trading terminal in the browser shows the market live. It can also read Nasdaq's ITCH 5.0 market data and play a recorded day back. People cannot log in and trade yet.
+> **Status: stage 2 of 5.** Openbell runs its own exchange on one machine: bots send it orders, it matches them, and a trading terminal in the browser shows the market live. It can also read Nasdaq's ITCH 5.0 market data and play a recorded day back. People can log in and trade with play money, so far tested only with a stand-in for GitHub.
 
 [What works](#what-works-today) · [Quick start](#quick-start) · [Design](#design) · [Roadmap](#roadmap) · [Repository](#repository) · [Testing](#testing) · [Background](#background)
 
@@ -27,9 +27,10 @@ Three promises, each of which has to be proven by a test before it is claimed he
 | Market data service: sends the terminal our exchange's live feed, or plays a recorded file with pause, restart and 1x, 10x or 100x speed | Working |
 | Exchange: takes orders over OUCH, saves each one before acting on it, matches them, moves cash and shares, and publishes an ITCH feed. After being killed it restarts from its log with the same state | Working on one machine |
 | Trading bots: market makers and takers that log in over OUCH and trade five invented stocks with each other | Working, on that exchange |
-| Web service: GitHub login, buying and selling, portfolios and keys for people's own bots | Built, without pages. Tested with the real exchange and a pretend GitHub |
+| Web service: GitHub login, buying and selling, portfolios and keys for people's own bots | Working, tested with the real exchange and a pretend GitHub |
+| [Pages for people](docs/pages.md): front page, buying and selling, portfolio, bot key | Working in Chrome, with a pretend GitHub |
 | New trading day at midnight, keeping people's money and shares | Works |
-| Pages for people, replication | Not built |
+| Replication | Not built |
 
 Output from the first part of a real 2019 trading day:
 
@@ -98,8 +99,10 @@ pnpm --dir web dev
 To show our own exchange, with `./scripts/market.sh` running in another window:
 
 ```bash
-VITE_MARKET_SOURCE=live pnpm --dir web dev
+pnpm --dir web live
 ```
+
+Then open `http://127.0.0.1:5173`. To log in and trade as well, [set up GitHub and a database](docs/pages.md#setting-up-logins) first.
 
 To play a recorded file instead, stop `market.sh` and start the service:
 
