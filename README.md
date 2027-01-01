@@ -43,7 +43,13 @@ state      a1b139e64e762e7a
 warning    the file is cut off, so the day is incomplete
 ```
 
-`A` is a new order, `D` is a deleted one and `E` is a trade. Most orders never trade, so an order book has to be fastest at adding and removing. The timing is from one run on a laptop and is not a benchmark.
+`A` is a new order, `D` is a deleted one and `E` is a trade. Most orders never trade, so an order book has to be fastest at adding and removing. The timing is from one run on a laptop.
+
+**Speed:** splitting, parsing and applying a generated mix of messages takes about 100 ns a message on one core of an Apple M3, without decompression. [Benchmarks](docs/benchmarks.md) explains how that was measured and what it does not show. To run them:
+
+```bash
+cargo bench --workspace --bench '*' --locked
+```
 
 ## Quick start
 
@@ -134,6 +140,7 @@ Folders are added when they have working code in them.
 | [Finance](docs/finance.md) | Trading terms in plain words |
 | [Decisions](docs/decisions/README.md) | Why the big choices were made |
 | [Testing](docs/testing.md) | Quality rules and every kind of test |
+| [Benchmarks](docs/benchmarks.md) | How fast it is, how that was measured, and where the time goes |
 | [Lessons from version one](docs/lessons-from-v1.md) | The bugs that shaped this design |
 
 ## Testing

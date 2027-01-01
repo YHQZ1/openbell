@@ -4,7 +4,7 @@ Last updated: 1 January 2027
 
 **Now:** stage 1 of 5, [replay a real Nasdaq day](stage-1-replay.md).
 
-**Next:** a WebSocket service that feeds the live view, and a benchmark of the order book.
+**Next:** a WebSocket service that feeds replayed data to the terminal.
 
 ## Stage 1
 
@@ -16,7 +16,8 @@ Last updated: 1 January 2027
 - [x] Parser fuzzing
 - [x] Terminal screen on simulated data
 - [ ] WebSocket service, and the terminal connected to it
-- [ ] Full-day run, benchmarks and write-up
+- [x] Benchmarks for the order book and the replay path
+- [ ] Full-day run and write-up
 
 ## Open questions
 
@@ -41,3 +42,5 @@ Last updated: 1 January 2027
 **1 January 2027.** The replay tool now rebuilds every stock's book. On the 30 July 2019 slice it made 149,601 book changes and refused none. All 186 executions hit the first order in line, no book was locked or crossed, and the state hash was `a1b139e64e762e7a`. Two separate Python versions gave the same hash, one of them written only from the documented format. The slice ends at 04:07, so normal trading is still unchecked.
 
 **1 January 2027.** Built the terminal screen in `web/`, on simulated data. Review planted 12 bugs and five got past its tests. One showed a check that could never fire, which was removed. The tests now catch the other four. Not yet tried in Safari, in Firefox, on a real phone or with a screen reader.
+
+**1 January 2027.** Added [benchmarks](benchmarks.md) for the order book and the replay path. A second run during review gave nearly the same figures. On the real slice, decompression takes longer than everything else put together. Keeping the stocks in a list instead of a tree made the slice about 9% faster in an experiment, and is not in the code yet.

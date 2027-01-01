@@ -25,6 +25,7 @@ cargo install --locked cargo-machete@0.10.1 cargo-deny@0.22.3
 | Dependencies stay up to date | Dependabot, weekly |
 | No broken links between docs | `scripts/check-links.sh` |
 | All tests pass | `cargo test` |
+| Benchmarks still run | `cargo test`, which runs each once without timing it |
 
 **One gap:** the compiler cannot tell when a *public* function is unused, because another crate might call it. We check for that in review.
 
@@ -43,7 +44,7 @@ A test is added together with the code it covers, never as an empty placeholder.
 | **Regression** | Did an old bug return? | Beside the related tests | Price priority, cancelled orders, partial fills in the book | Every bug we fix, plus each remaining bug in [lessons-from-v1](lessons-from-v1.md) |
 | **Replay** | Same input, same result? | `tests/` in `bins/replay` | State hash, with one value pinned | A full day, run locally |
 | **End-to-end** | Does an order travel through the whole system? | `tests/` at the root | None | Stage 2 |
-| **Load** | How does it behave under heavy traffic? | `bins/bots`, `benches/` | None | Book benchmark in stage 1, full load in stage 2 |
+| **Load** | How does it behave under heavy traffic? | `bins/bots`, `benches/` in each crate | [Order book and replay benchmarks](benchmarks.md) | Full load in stage 2 |
 | **Crash and chaos** | Is anything lost when machines fail? | `crates/sim`, `tests/` | None | Stage 3 |
 
 ## Fuzzing
