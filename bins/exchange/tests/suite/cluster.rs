@@ -1,16 +1,19 @@
 use std::collections::BTreeSet;
 use std::fs;
 use std::io::{self, Write};
-use std::net::SocketAddr;
+use std::net::{SocketAddr, TcpListener};
 use std::path::Path;
 use std::process::Command as Process;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU16, Ordering};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use openbell_exchange::{Cluster, Config, Error, Options, Server, clock_from};
 use openbell_protocol::itch::Side;
 use openbell_protocol::ouch::{Inbound, Outbound, TimeInForce};
 use openbell_protocol::soup::{ClientPacket, ServerPacket};
+use openbell_raft::Id;
 
 use crate::common::{
     BINARY, Client, Exchange, Home, PATIENCE, USERS, config_text, connect, decode_replies, encode,
@@ -18,6 +21,7 @@ use crate::common::{
 };
 
 use crate::crash::{Random, setting};
+use crate::failures::Switch;
 
 const NOON: &str = "20270104T120000";
 const NAMES: [&str; 3] = ["a", "b", "c"];
@@ -511,7 +515,7 @@ fn at_midnight_all_three_start_the_new_day_with_the_same_books() {
     orders.finish(&machines, &[0, 1, 2]);
     machines.agree(&[0, 1, 2]);
     for index in 0..3 {
-        assert_eq!(newest_day(&machines, index), 2027_01_05, "{index}");
+        assert_eq!(newest_day(&machines, index), 20_270_105, "{index}");
     }
     machines.kill(leader);
     machines.now = "20270105T000100".to_owned();
@@ -593,7 +597,7 @@ fn a_follower_days_behind_catches_up_from_the_older_files() {
     machines.start(behind);
 
     machines.agree(&[0, 1, 2]);
-    assert_eq!(newest_day(&machines, behind), 2027_01_06);
+    assert_eq!(newest_day(&machines, behind), 20_270_106);
     for day in ["19700101", "20270104", "20270105", "20270106"] {
         wait_for_file(&machines.homes[behind].logs().join(format!("{day}.log")));
     }
@@ -745,4 +749,72 @@ fn leaders_killed_again_and_again_lose_nothing_and_are_replaced_quickly() {
         takeovers[takeovers.len() - 1],
     );
     assert!(at(99) < SLOWEST_ALLOWED, "{:?}", at(99));
+}
+
+#[test]
+fn three_machines_in_one_process_and_a_failing_disk_stops_only_its_own() {
+    let homes = [Home::new(), Home::new(), Home::new()];
+    let listeners: Vec<TcpListener> = (0..3)
+        .map(|_| TcpListener::bind("127.0.0.1:0").unwrap())
+        .collect();
+    let addresses: Vec<SocketAddr> = listeners
+        .iter()
+        .map(|listener| listener.local_addr().unwrap())
+        .collect();
+    let addresses: [SocketAddr; 3] = addresses.try_into().unwrap();
+    let disks = [Switch::default(), Switch::default(), Switch::default()];
+    let servers: Vec<Server> = listeners
+        .into_iter()
+        .zip(Id::ALL)
+        .zip(homes.iter().zip(&disks))
+        .map(|((listener, machine), (home, disk))| {
+            let port = || TcpListener::bind("127.0.0.1:0").unwrap();
+            let options = Options {
+                logs: home.logs(),
+                orders: port(),
+                feed: port(),
+                door: None,
+                clock: Box::new(clock_from(home.at("120000"))),
+                trace: None,
+                cluster: Some(Cluster {
+                    machine,
+                    listener,
+                    addresses,
+                    notices: Arc::new(|_: &str| {}),
+                }),
+            };
+            let config = Config::load(&home.config()).unwrap();
+            Server::start(disk.clone(), config, options).unwrap()
+        })
+        .collect();
+    let leader = || {
+        let started = Instant::now();
+        loop {
+            for (index, server) in servers.iter().enumerate() {
+                if let Some(client) = try_login(server.orders, USERS[0], 1) {
+                    return (index, client);
+                }
+            }
+            assert!(started.elapsed() < PATIENCE, "no leader");
+            thread::sleep(A_WHILE);
+        }
+    };
+    let (first, client) = leader();
+    let mut orders = Orders::default();
+    orders.trade(&client, 10);
+
+    disks[first].break_after(Some(0));
+    orders.send_without_waiting(&client, 1);
+
+    assert!(is_closed(&client.socket));
+    let (next, client) = leader();
+    assert_ne!(next, first);
+    let mut orders = Orders {
+        asked: 11,
+        ..Orders::default()
+    };
+    orders.trade(&client, 10);
+    let mut servers = servers;
+    let stopped = servers.swap_remove(first).wait();
+    assert!(matches!(stopped, Error::Log(_)), "{stopped}");
 }

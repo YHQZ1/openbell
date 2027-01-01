@@ -167,7 +167,7 @@ impl Rig {
         assert!(self.inbox.send(event).is_ok(), "room in the inbox");
     }
 
-    fn from_b(&self, message: Message, entries: Vec<peer::Entry>) {
+    fn b_says(&self, message: Message, entries: Vec<peer::Entry>) {
         let day = self.driver.book.today.day.number();
         self.deliver(Event::Peer(
             Id::B,
@@ -209,7 +209,7 @@ impl Rig {
             }),
             _ => return,
         };
-        self.from_b(reply, Vec::new());
+        self.b_says(reply, Vec::new());
     }
 
     fn until(&mut self, what: &str, done: impl Fn(&Self) -> bool) {
@@ -307,7 +307,7 @@ fn losing_the_lead_closes_the_doors_and_drops_the_orders_waiting() {
     let mut rig = Rig::leader();
     let newer = rig.driver.raft.term() + 1;
 
-    rig.from_b(
+    rig.b_says(
         Message::Vote {
             term: newer,
             trial: false,
@@ -441,11 +441,11 @@ fn orders(time: u64, requests: &[u32]) -> Vec<peer::Entry> {
 fn a_follower_applies_only_what_the_leader_says_is_committed() {
     let mut rig = Rig::new();
 
-    rig.from_b(append(1, 0, 2, 0), orders(at(NOON), &[1, 2]));
+    rig.b_says(append(1, 0, 2, 0), orders(at(NOON), &[1, 2]));
     rig.for_a_while(Duration::from_millis(50));
     assert_eq!(rig.replies(), 0);
 
-    rig.from_b(append(1, 2, 0, 2), Vec::new());
+    rig.b_says(append(1, 2, 0, 2), Vec::new());
     rig.until("the replies", |rig| rig.replies() == 2);
     assert!(!rig.gateway.is_open());
 }
@@ -453,7 +453,7 @@ fn a_follower_applies_only_what_the_leader_says_is_committed() {
 #[test]
 fn a_follower_whose_state_differs_from_the_leaders_stops() {
     let mut rig = Rig::new();
-    rig.from_b(
+    rig.b_says(
         append(1, 0, 1, 1),
         vec![peer::Entry {
             time: at(NOON),
@@ -498,7 +498,7 @@ fn a_state_for_a_message_not_yet_applied_is_compared_when_it_is() {
         },
     ));
     rig.turn().unwrap();
-    rig.from_b(
+    rig.b_says(
         append(1, 0, 1, 1),
         vec![peer::Entry {
             time: at(NOON),
@@ -522,7 +522,7 @@ fn a_follower_warns_of_a_clock_more_than_a_second_from_the_leaders() {
             .filter(|notice| notice.contains("milliseconds apart"))
             .count()
     };
-    rig.from_b(append(1, 0, 0, 0), Vec::new());
+    rig.b_says(append(1, 0, 0, 0), Vec::new());
     let say = |rig: &Rig, term, clock| {
         rig.deliver(Event::Peer(
             Id::B,
@@ -607,7 +607,7 @@ fn a_leader_that_cannot_send_what_a_follower_needs_says_so_and_sends_no_batch() 
     });
     rig.sent.clear();
 
-    rig.from_b(
+    rig.b_says(
         Message::Appended(Appended {
             term: rig.driver.raft.term(),
             round: round.unwrap(),
