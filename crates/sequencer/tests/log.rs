@@ -304,7 +304,12 @@ fn a_log_can_be_created_with_an_opening_longer_than_one_batch() {
     assert!(opening.len() * MAX_ENTRY > 2 * MAX_BATCH);
 
     let mut log = Log::create_with_on(&OsDisk, &path, HEADER, &entries).unwrap();
-    let after = log.append(&[Entry { time: 1, bytes: b"x" }]).unwrap();
+    let after = log
+        .append(&[Entry {
+            time: 1,
+            bytes: b"x",
+        }])
+        .unwrap();
     assert_eq!(
         after,
         [Stamp {
@@ -328,7 +333,10 @@ fn an_opening_that_cannot_be_written_creates_no_log() {
     let path = folder.path().join("day.log");
     let too_long = vec![0; MAX_ENTRY + 1];
     let entries = [
-        Entry { time: 1, bytes: b"a" },
+        Entry {
+            time: 1,
+            bytes: b"a",
+        },
         Entry {
             time: 1,
             bytes: &too_long,

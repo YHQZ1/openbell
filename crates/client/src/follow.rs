@@ -67,8 +67,8 @@ fn day(session: &[u8]) -> Option<&[u8]> {
 
 impl<F: FnMut(News) -> bool> Follower<F> {
     fn log_in(&self, session: &[u8], sequence: u64) -> Result<Connection, Ended> {
-        Connection::log_in(self.address, &self.login, session, sequence).map_err(|error| {
-            match error {
+        Connection::log_in(self.address, &self.login, session, sequence).map_err(
+            |error| match error {
                 ConnectError::Network(_) => Ended::TryAgain,
                 ConnectError::Refused(RejectCode::SessionNotAvailable) if !session.is_empty() => {
                     Ended::TryAgain
@@ -76,8 +76,8 @@ impl<F: FnMut(News) -> bool> Follower<F> {
                 ConnectError::Refused(_) => {
                     Ended::Failed(format!("{}: {error}", self.login.username))
                 }
-            }
-        })
+            },
+        )
     }
 
     fn turn_to(&mut self, session: Vec<u8>) -> Result<(), Ended> {

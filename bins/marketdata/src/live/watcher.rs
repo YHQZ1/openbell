@@ -70,7 +70,8 @@ impl Watcher {
                 *locate = 0;
             }
         }
-        if settled && std::mem::take(&mut self.find_again)
+        if settled
+            && std::mem::take(&mut self.find_again)
             && let Some((symbol, locate)) = &mut self.selected
         {
             *locate = board.symbols.get(symbol).copied().unwrap_or(0);

@@ -16,8 +16,8 @@ use openbell_protocol::soup::ClientPacket;
 use openbell_sequencer::{Disk, DiskFile, OsDisk};
 
 use crate::common::{
-    BINARY, Client, Exchange, FEED, Home, PATIENCE, USERS, decode_replies, encode, enter,
-    is_closed, rebuild,
+    BINARY, Client, DOOR, Exchange, FEED, Home, PATIENCE, Told, USERS, WEB, decode_replies, encode,
+    enter, is_closed, rebuild,
 };
 
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -29,16 +29,32 @@ enum Syncs {
 }
 
 #[derive(Clone, Default)]
-struct Switch(Arc<(Mutex<Syncs>, Condvar)>);
+pub(crate) struct Switch(Arc<(Mutex<Syncs>, Condvar)>, Arc<Mutex<Option<u64>>>);
 
 impl Switch {
+    pub(crate) fn break_after(&self, operations: Option<u64>) {
+        *self.1.lock().unwrap() = operations;
+    }
+
+    fn operation(&self) -> io::Result<()> {
+        let mut left = self.1.lock().unwrap();
+        match left.as_mut() {
+            Some(0) => Err(io::Error::other("the disk is broken")),
+            Some(left) => {
+                *left -= 1;
+                Ok(())
+            }
+            None => Ok(()),
+        }
+    }
+
     fn set(&self, syncs: Syncs) {
         *self.0.0.lock().unwrap() = syncs;
         self.0.1.notify_all();
     }
 }
 
-struct SwitchedFile {
+pub(crate) struct SwitchedFile {
     file: File,
     switch: Switch,
 }
@@ -54,6 +70,7 @@ impl Disk for Switch {
     }
 
     fn open_or_create(&self, path: &Path) -> io::Result<SwitchedFile> {
+        self.operation()?;
         Ok(SwitchedFile {
             file: OsDisk.open_or_create(path)?,
             switch: self.clone(),
@@ -65,10 +82,12 @@ impl Disk for Switch {
     }
 
     fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
+        self.operation()?;
         OsDisk.rename(from, to)
     }
 
     fn sync_directory(&self, path: &Path) -> io::Result<()> {
+        self.operation()?;
         OsDisk.sync_directory(path)
     }
 }
@@ -87,6 +106,7 @@ impl DiskFile for SwitchedFile {
     }
 
     fn write_at(&mut self, bytes: &[u8], offset: u64) -> io::Result<()> {
+        self.switch.operation()?;
         DiskFile::write_at(&mut self.file, bytes, offset)
     }
 
@@ -102,16 +122,26 @@ impl DiskFile for SwitchedFile {
         if *syncs == Syncs::Fail {
             return Err(io::Error::other("the disk is broken"));
         }
+        self.switch.operation()?;
         DiskFile::sync(&mut self.file)
     }
 }
 
-fn serve(home: &Home, logs: &Path, switch: &Switch, clock: Clock) -> Server {
+pub(crate) fn serve(home: &Home, logs: &Path, switch: &Switch, clock: Clock) -> Server {
+    try_serve(home, logs, switch, clock).unwrap()
+}
+
+pub(crate) fn try_serve(
+    home: &Home,
+    logs: &Path,
+    switch: &Switch,
+    clock: Clock,
+) -> Result<Server, Error> {
     let options = Options {
         logs: logs.to_owned(),
         orders: TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap(),
         feed: TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap(),
-        door: None,
+        door: Some(TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap()),
         clock,
         trace: None,
     };
@@ -120,7 +150,6 @@ fn serve(home: &Home, logs: &Path, switch: &Switch, clock: Clock) -> Server {
         Config::load(&home.config()).unwrap(),
         options,
     )
-    .unwrap()
 }
 
 fn stopped_at(time: u64) -> Clock {
@@ -135,7 +164,12 @@ fn buy(user_ref: u32) -> openbell_protocol::ouch::Inbound {
 fn nothing_is_sent_until_the_input_is_saved() {
     let home = Home::new();
     let switch = Switch::default();
-    let server = serve(&home, &home.logs(), &switch, stopped_at(home.at("000000") + 7));
+    let server = serve(
+        &home,
+        &home.logs(),
+        &switch,
+        stopped_at(home.at("000000") + 7),
+    );
     let asha = Client::join(server.orders, USERS[0], 1);
     let feed = Client::join(server.feed, FEED, 1);
     feed.messages(3);
@@ -156,7 +190,12 @@ fn nothing_is_sent_until_the_input_is_saved() {
 fn after_a_failed_sync_nothing_more_is_confirmed() {
     let home = Home::new();
     let switch = Switch::default();
-    let server = serve(&home, &home.logs(), &switch, stopped_at(home.at("000000") + 7));
+    let server = serve(
+        &home,
+        &home.logs(),
+        &switch,
+        stopped_at(home.at("000000") + 7),
+    );
     let asha = Client::join(server.orders, USERS[0], 1);
     let feed = Client::join(server.feed, FEED, 1);
     feed.messages(3);
@@ -191,7 +230,12 @@ fn a_burst_larger_than_the_queue_loses_nothing() {
     const ORDERS: u32 = 3_000;
     let home = Home::new();
     let switch = Switch::default();
-    let server = serve(&home, &home.logs(), &switch, stopped_at(home.at("000000") + 7));
+    let server = serve(
+        &home,
+        &home.logs(),
+        &switch,
+        stopped_at(home.at("000000") + 7),
+    );
     let asha = Client::join(server.orders, USERS[0], 1);
 
     switch.set(Syncs::Wait);
@@ -330,4 +374,17 @@ fn an_order_still_waiting_at_midnight_is_dropped_and_the_day_goes_on() {
         matches!(accepted[..], [Outbound::Accepted { .. }]),
         "{accepted:?}"
     );
+}
+
+#[test]
+fn nothing_is_said_of_a_new_account_until_it_is_saved() {
+    let home = Home::with_config(DOOR);
+    let switch = Switch::default();
+    let server = serve(&home, &home.logs(), &switch, stopped_at(home.at("120000")));
+    let door = Client::join(server.door.unwrap(), WEB, 1);
+    switch.set(Syncs::Wait);
+    door.join_person(1_000, 5);
+    door.hears_nothing_for(Duration::from_millis(1_500));
+    switch.set(Syncs::Work);
+    assert_eq!(door.told(), Told::Joined(1_000, 5));
 }

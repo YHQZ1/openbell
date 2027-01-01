@@ -203,10 +203,17 @@ impl<D: Disk> Market<D> {
             if expected.next().is_some_and(|expected| *expected != command) {
                 return Err(Error::SetupChanged);
             }
-            self.book.engine.apply(stored.time, &command, &mut self.events);
+            self.book
+                .engine
+                .apply(stored.time, &command, &mut self.events);
             self.book.messages = stored.number;
             write_state(&mut self.trace, stored.number, &self.book.engine)?;
-            route(&command, &self.book.engine, &mut self.events, &mut self.outbox);
+            route(
+                &command,
+                &self.book.engine,
+                &mut self.events,
+                &mut self.outbox,
+            );
             self.outbox.deliver(&self.book.today);
         }
         if self.book.messages > 0 && expected.next().is_some() {
@@ -223,10 +230,17 @@ impl<D: Disk> Market<D> {
             .collect();
         let stamps = with_entries(commands, &times, |entries| self.book.log.append(entries))?;
         for (command, stamp) in commands.iter().zip(stamps) {
-            self.book.engine.apply(stamp.time, command, &mut self.events);
+            self.book
+                .engine
+                .apply(stamp.time, command, &mut self.events);
             self.book.messages = stamp.number;
             write_state(&mut self.trace, stamp.number, &self.book.engine)?;
-            route(command, &self.book.engine, &mut self.events, &mut self.outbox);
+            route(
+                command,
+                &self.book.engine,
+                &mut self.events,
+                &mut self.outbox,
+            );
         }
         flush(&mut self.trace)?;
         self.outbox.deliver(&self.book.today);
@@ -255,11 +269,7 @@ fn create<D: Disk>(
     })?)
 }
 
-fn with_entries<T>(
-    commands: &[Command],
-    times: &[u64],
-    take: impl FnOnce(&[Entry<'_>]) -> T,
-) -> T {
+fn with_entries<T>(commands: &[Command], times: &[u64], take: impl FnOnce(&[Entry<'_>]) -> T) -> T {
     let mut bytes = Vec::new();
     let mut ends = Vec::with_capacity(commands.len());
     for command in commands {

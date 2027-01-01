@@ -97,7 +97,11 @@ impl Server {
             disk,
             options.logs,
             config.setup.clone(),
-            config.accounts.iter().map(|&(account, _)| account).collect(),
+            config
+                .accounts
+                .iter()
+                .map(|&(account, _)| account)
+                .collect(),
             options.clock,
             options.trace,
         )?;

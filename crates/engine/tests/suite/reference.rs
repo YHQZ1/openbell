@@ -79,17 +79,19 @@ impl Reference {
             }
             Command::Join { account, amount } => {
                 let total: u128 = self.owners.values().map(|o| u128::from(o.cash)).sum();
-                if self.owners.contains_key(&account) {
-                    self.refuse_setup(command, SetupError::AccountExists);
-                } else if total + u128::from(amount) > u128::from(u64::MAX) {
-                    self.refuse_setup(command, SetupError::TooMuch);
-                } else {
-                    let owner = Owner {
-                        joined: true,
-                        cash: amount,
-                        ..Owner::default()
-                    };
-                    self.owners.insert(account, owner);
+                let fits = total + u128::from(amount) <= u128::from(u64::MAX);
+                match self.owners.entry(account) {
+                    Entry::Occupied(_) => {
+                        self.refuse_setup(command, SetupError::AccountExists);
+                    }
+                    Entry::Vacant(free) if fits => {
+                        free.insert(Owner {
+                            joined: true,
+                            cash: amount,
+                            ..Owner::default()
+                        });
+                    }
+                    Entry::Vacant(_) => self.refuse_setup(command, SetupError::TooMuch),
                 }
             }
             Command::DepositCash { account, amount } => {

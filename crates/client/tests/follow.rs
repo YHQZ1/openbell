@@ -143,7 +143,7 @@ fn a_log_that_ends_too_early_or_holds_something_else_is_given_up_on() {
         let other = Log {
             messages: messages.clone(),
             hangs_up: false,
-        session: "OB20270104",
+            session: "OB20270104",
         };
         let (address, _logins) = exchange(vec![first(), other]);
         let heard = heard_from(address);
@@ -209,10 +209,8 @@ fn a_later_day_is_followed_from_its_first_message() {
 #[test]
 fn an_earlier_day_is_given_up_on() {
     for earlier in ["OB20270103", "OB20261231", "ELSE"] {
-        let (address, _logins) = exchange(vec![
-            first(),
-            on(earlier, &["one", "two", "three"], false),
-        ]);
+        let (address, _logins) =
+            exchange(vec![first(), on(earlier, &["one", "two", "three"], false)]);
         let heard = heard_from(address);
         let before: [String; 4] = take(&heard);
         assert_eq!(before[3], "lost");

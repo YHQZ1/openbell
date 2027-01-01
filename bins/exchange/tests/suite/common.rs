@@ -10,12 +10,14 @@ use std::time::{Duration, Instant};
 
 use openbell_engine::{Account, Command, Engine, Event, RULES_VERSION};
 use openbell_exchange::{Day, parse_time};
+use openbell_protocol::door;
 use openbell_protocol::itch::{self, Side, Symbol};
 use openbell_protocol::ouch::{
     CancelOrder, ClOrdId, EnterOrder, Inbound, Outbound, ReplaceOrder, TimeInForce,
 };
 use openbell_protocol::soup::{ClientPacket, RejectCode, ServerPacket};
 use openbell_sequencer::{Header, Log};
+use sha2::{Digest, Sha256};
 use tempfile::TempDir;
 
 pub(crate) const BINARY: &str = env!("CARGO_BIN_EXE_openbell-exchange");
@@ -492,4 +494,77 @@ pub(crate) fn assert_nothing_made_or_lost(engine: &Engine) {
     assert_eq!(cash, 3 * DOLLARS * 10_000);
     assert_eq!(holdings(1), 3 * SHARES);
     assert_eq!(holdings(2), 3 * SHARES);
+}
+
+pub(crate) const WEB: (&str, &str) = ("web", "fake-web");
+pub(crate) const DOOR: &str = r#","door":{"username":"web","password":"fake-web"}"#;
+
+pub(crate) fn hash(key: &str) -> [u8; 32] {
+    Sha256::digest(key.to_ascii_uppercase()).into()
+}
+
+impl Client {
+    pub(crate) fn ask(&self, request: &door::Request<'_>) {
+        let mut message = Vec::new();
+        request.encode(&mut message);
+        self.send_bytes(&message);
+    }
+
+    pub(crate) fn join_person(&self, account: u32, cash: u64) {
+        self.ask(&door::Request::Join { account, cash });
+    }
+
+    pub(crate) fn give_key(&self, account: u32, key: &str) {
+        self.ask(&door::Request::Key {
+            account,
+            hash: hash(key),
+        });
+    }
+
+    pub(crate) fn order_for(&self, account: u32, order: &Inbound) {
+        let mut message = Vec::new();
+        order.encode(&mut message);
+        self.ask(&door::Request::Order {
+            account,
+            message: &message,
+        });
+    }
+
+    pub(crate) fn told(&self) -> Told {
+        told(&self.next_message().unwrap())
+    }
+
+    pub(crate) fn has_been_ended(&self) {
+        loop {
+            let packet = read_packet(&self.socket).unwrap();
+            match ServerPacket::decode(&packet).unwrap() {
+                ServerPacket::EndOfSession => return,
+                ServerPacket::Heartbeat | ServerPacket::SequencedData(_) => {}
+                other => panic!("unexpected {other:?}"),
+            }
+        }
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Told {
+    Joined(u32, u64),
+    Holds(u32, Symbol, u64),
+    JoinRefused(u32),
+    Order(u32, Outbound),
+}
+
+pub(crate) fn told(message: &[u8]) -> Told {
+    match door::Reply::decode(message).unwrap() {
+        door::Reply::Joined { account, cash } => Told::Joined(account, cash),
+        door::Reply::Holds {
+            account,
+            symbol,
+            shares,
+        } => Told::Holds(account, symbol, shares),
+        door::Reply::JoinRefused { account } => Told::JoinRefused(account),
+        door::Reply::Order { account, message } => {
+            Told::Order(account, Outbound::decode(message).unwrap())
+        }
+    }
 }
