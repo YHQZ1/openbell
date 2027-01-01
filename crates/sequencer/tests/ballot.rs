@@ -156,3 +156,11 @@ fn a_damaged_ballot_can_be_replaced() {
     home.save(ballot(1, None, true)).unwrap();
     assert_eq!(home.load(), Loaded::Good(ballot(1, None, true)));
 }
+
+#[test]
+fn what_an_interrupted_save_left_behind_is_replaced_whole() {
+    let home = Home::new();
+    fs::write(home.folder.path().join("ballot.new"), vec![9; 500]).unwrap();
+    home.save(ballot(3, None, false)).unwrap();
+    assert_eq!(home.load(), Loaded::Good(ballot(3, None, false)));
+}

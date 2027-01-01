@@ -290,3 +290,14 @@ fn damage_after_opening_is_reported_and_never_returned() {
         ));
     }
 }
+
+#[test]
+fn an_old_header_of_the_very_batch_that_is_missing_does_not_make_it_damage() {
+    let old = Sample::new(&[vec![(1, vec![1; 100])], vec![(2, b"old".to_vec())]]);
+    let new = Sample::new(&[vec![(1, vec![1; 10])]]);
+    let stale = old.ends[1];
+    let mut bytes = new.bytes.clone();
+    bytes.resize(stale, 0);
+    bytes.extend_from_slice(&old.bytes[stale..]);
+    new.assert_cut(&bytes, 1, "the same number, later in the file");
+}

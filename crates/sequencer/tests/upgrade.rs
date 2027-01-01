@@ -246,3 +246,16 @@ fn a_second_program_that_opened_the_old_file_cannot_replace_the_new_one() {
     assert!(matches!(opened, Err(Error::Locked)));
     assert_eq!(fs::read(home.path()).unwrap(), upgraded);
 }
+
+#[test]
+fn what_an_interrupted_upgrade_left_behind_is_replaced_whole() {
+    let original = one_log_of(&batches());
+    let home = Home::with(&original);
+    let temporary = home.folder.path().join("day.log.new");
+    fs::write(home.kept(), vec![9; 5_000]).unwrap();
+    fs::write(temporary, vec![9; 5_000]).unwrap();
+    let log = Log::open(&home.path(), HEADER).unwrap();
+    assert_eq!(log.discarded_bytes(), 0);
+    drop(log);
+    home.assert_upgraded(&original, 3);
+}

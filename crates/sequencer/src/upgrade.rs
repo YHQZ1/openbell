@@ -93,8 +93,7 @@ pub(crate) fn upgrade<D: Disk>(
 
 fn keep_original<D: Disk>(disk: &D, path: &Path, old: &D::File, length: u64) -> Result<(), Error> {
     let kept = beside(path, ".v1");
-    let temporary = beside(path, ".v1.new");
-    let mut copy = disk.open_or_create(&temporary)?;
+    let mut copy = disk.open_or_create(&kept)?;
     if !copy.try_lock()? {
         return Err(Error::Locked);
     }
@@ -108,7 +107,6 @@ fn keep_original<D: Disk>(disk: &D, path: &Path, old: &D::File, length: u64) -> 
         copied += piece.len() as u64;
     }
     copy.sync()?;
-    disk.rename(&temporary, &kept)?;
     disk.sync_directory(&kept)?;
     Ok(())
 }

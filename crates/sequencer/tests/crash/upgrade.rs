@@ -65,7 +65,7 @@ fn an_upgrade_can_fail_at_any_step_and_be_run_again() {
     let before = disk.operations();
     drop(open(&disk).unwrap());
     let steps = disk.operations() - before;
-    assert_eq!(steps, 14);
+    assert_eq!(steps, 13);
     for step in 1..=steps {
         for fault in [Fault::Error, Fault::ProcessDies, Fault::PowerFails] {
             for seed in 0..SEEDS {

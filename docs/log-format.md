@@ -74,7 +74,7 @@ Messages have no stored number. The first has the number in the batch header, an
 | `MAX_ENTRY`, one message | 64 KiB |
 | `MAX_BATCH`, one body, including 12 bytes for each entry | 4 MiB |
 
-Writing refuses anything larger. Reading checks the same limits before it sets memory aside, so a damaged length cannot cause a huge allocation. At most one body is held in memory while reading. For each batch the open log keeps its place, number, term and time, about 40 bytes, so that recent batches and the term of any message are found without reading the file again. The messages themselves are not kept.
+Writing refuses anything larger. Reading checks the same limits before it sets memory aside, so a damaged length cannot cause a huge allocation. At most one body is held in memory while reading. For each batch the open log keeps its place, number, term and time, about 50 bytes, so that recent batches and the term of any message are found without reading the file again. The messages themselves are not kept.
 
 ## Why this shape
 
@@ -146,7 +146,7 @@ So `<name>` is either missing or has a complete header and opening. The exchange
 Version 1 had a 22-byte file header without a mark or an opening, and 28-byte batch headers without a term or a link. The bodies are the same. Opening a version 1 file turns it into version 2:
 
 1. The old file is read and checked by the rules above. Damage refuses it, untouched. An unfinished end is reported to the caller as a cut.
-2. A copy of every byte of it, the unfinished end too, is written to `<name>.v1.new`, synced, renamed to `<name>.v1`, and the folder synced.
+2. A copy of every byte of it, the unfinished end too, is written to `<name>.v1` and synced, and the folder synced. It needs no temporary name: until step 4 the same bytes are still under `<name>`.
 3. The version 2 file is written to `<name>.new` and synced. Every batch keeps its messages, numbers and times and gets term 1. There is no opening: the commands that were one stay numbered messages, so that every number, reply and stream position is the same as before.
 4. It is renamed over `<name>`, and the folder synced.
 

@@ -812,13 +812,13 @@ fn a_damaged_or_shortened_opening_is_refused_and_never_cut() {
     let previous = Mark { term: 1, number: 5 };
     drop(Log::create_with_on(&OsDisk, &path, HEADER, previous, &opening).unwrap());
     let whole = fs::read(&path).unwrap();
-    let mut flipped = whole.clone();
-    *flipped.last_mut().unwrap() ^= 1;
-    for bytes in [
-        flipped,
-        whole[..whole.len() - 1].to_vec(),
-        whole[..FILE_HEADER].to_vec(),
-    ] {
+    let mut in_the_body = whole.clone();
+    *in_the_body.last_mut().unwrap() ^= 1;
+    let mut in_the_header = whole.clone();
+    in_the_header[FILE_HEADER] ^= 1;
+    let shortened = whole[..whole.len() - 1].to_vec();
+    let header_only = whole[..FILE_HEADER].to_vec();
+    for bytes in [in_the_body, in_the_header, shortened, header_only] {
         fs::write(&path, &bytes).unwrap();
         let error = Log::open(&path, HEADER).err().unwrap();
         assert!(
@@ -887,4 +887,15 @@ fn a_follower_whose_opening_is_stamped_later_than_the_leaders_first_message_cann
             Err(error) => panic!("{error}"),
         }
     }
+}
+
+#[test]
+fn opening_times_never_go_backwards() {
+    let folder = folder();
+    let path = folder.path().join("day.log");
+    let opening = [5, 3].map(|time| Entry { time, bytes: b"o" });
+    drop(Log::create_with_on(&OsDisk, &path, HEADER, Mark::default(), &opening).unwrap());
+    let log = Log::open(&path, HEADER).unwrap();
+    let times: Vec<u64> = read_opening(&log).iter().map(|entry| entry.0).collect();
+    assert_eq!(times, [5, 5]);
 }

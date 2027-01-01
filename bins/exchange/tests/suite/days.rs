@@ -444,6 +444,10 @@ fn being_switched_off_over_midnight_only_adds_the_missing_close() {
     home.day = after(first, 1);
     let mut exchange = home.start();
     assert_eq!(exchange.session, format!("OB{}", home.day));
+    assert_eq!(
+        exchange.replayed, 0,
+        "only the messages of the new day count"
+    );
     exchange.kill();
     let first_path = home.logs().join(format!("{first}.log"));
     let closed = std::fs::read(&first_path).unwrap();
