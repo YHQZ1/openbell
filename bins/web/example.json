@@ -1,0 +1,14 @@
+{
+  "port": 7910,
+  "origin": "http://127.0.0.1:7910",
+  "database": "postgres://localhost:5432/openbell",
+  "github": {
+    "client_id": "",
+    "client_secret": "",
+    "authorize_url": "https://github.com/login/oauth/authorize",
+    "token_url": "https://github.com/login/oauth/access_token",
+    "user_url": "https://api.github.com/user"
+  },
+  "door": { "address": "127.0.0.1:7902", "username": "door", "password": "" },
+  "feed": { "address": "127.0.0.1:7901", "username": "feed", "password": "" }
+}
