@@ -54,8 +54,11 @@ A test is added together with the code it covers, never as an empty placeholder.
 | `tests/crash/` | A pretend disk in memory. At a power failure it keeps what was synced, and keeps, loses or tears the rest in any order. Any write, sync, truncate, rename or folder sync can fail | It shows what the code does if disks behave as it assumes. It does not test a real drive or file system |
 | `tests/process.rs` | Starts a real writer and kills it with `SIGKILL` at a random moment | **Not a power failure.** The operating system still finishes the writes, so a missing sync would pass |
 | `tests/damage.rs` | Cuts a real file at every byte and flips every bit | Only a small log with one bit changed at a time |
+| `tests/ballot.rs`, `tests/upgrade.rs` | Do the same to a ballot and to a version 1 log | The same |
 
-All three are in `crates/sequencer`. For a longer random run:
+All are in `crates/sequencer`. `tests/crash/` compares the log with a simple list of batches in memory, through appends, saves, removals, reopening and failures. It also fails every step of removing, saving a ballot and upgrading a version 1 file.
+
+For a longer random run:
 
 ```bash
 PROPTEST_CASES=200000 OPENBELL_KILL_ROUNDS=600 cargo test -p openbell-sequencer --release --tests

@@ -313,27 +313,42 @@ The screen only knows the `MarketSource` interface in [types.ts](../web/src/mark
 
 | File | What it holds |
 |---|---|
-| `format.rs` | The three layouts as bytes, and the limits |
+| `format.rs` | The headers as bytes, both versions, and the limits |
 | `disk.rs` | Every call that touches the disk, behind two traits |
-| `log.rs` | Creating, opening, appending, reading and recovery |
+| `read.rs` | Checking one batch, and the readers |
+| `log.rs` | Creating, opening, writing and removing |
+| `upgrade.rs` | Turning a version 1 file into version 2 |
+| `ballot.rs` | A machine's term, vote and whether it is unsure |
+| `error.rs` | What can go wrong |
 
 **The API:**
 
 | Call | What it does |
 |---|---|
 | `Log::create(path, header)` | Starts a new log. `Header` is the trading day and rules version |
-| `Log::open(path, header)` | Checks the header and every batch, and cuts an unfinished last one |
-| `append(&[Entry])` | Saves one batch. Returns the number and time given to each entry |
-| `entries()` | Reads from the start. `next_entry` works like `next_frame`: the bytes are borrowed until the next call |
+| `create_with_on(disk, path, header, previous, opening)` | Starts a file that carries on from the `Mark` `previous`, with the day's opening in it |
+| `Log::open(path, header)` | Checks the header and every batch, cuts an unfinished last one, and upgrades version 1 |
+| `open_on(disk, path, header, before_cut)` | The same, and calls `before_cut` with the number of bytes before cutting any |
+| `append(term, &[Entry])` | A leader's batch. Returns the number and time given to each entry |
+| `save(number, term, &[Entry])` | A follower's batch, kept exactly as it was made |
+| `remove_from(number)` | Takes away everything from the batch that starts with that message |
+| `opening()`, `entries()` | Read the opening, or the numbered messages. `next_entry` works like `next_frame`: the bytes are borrowed until the next call |
+| `batches_from(number)` | Whole batches from the one holding that message. `None` if it is in an earlier file |
+| `previous()`, `end()`, `term_at(number)` | The mark before the file, the last mark, and the term of a message. No disk reads |
 | `discarded_bytes()` | How much opening cut off |
+| `Ballot::load_on`, `ballot.save_on` | Read or replace the ballot |
 
-The caller gives each entry a time, and the log raises it if it is earlier than the one before. The returned `Stamp` holds the time that was saved, which is the one to give the engine, so that a replay sees the same.
+The exchange uses term 1, `append` and the readers. `save`, `remove_from`, `batches_from`, `term_at` and the ballot are for the [three copies](stage-3-unkillable.md#how-the-parts-connect), and only tests call them so far.
 
-**`read_batch` is used twice:** by `open`, to check the whole file before anything is replayed, and by `Entries`. Both hold one batch at a time.
+The caller gives each entry a time, and `append` raises it if it is earlier than the one before. The returned `Stamp` holds the time that was saved, which is the one to give the engine, so that a replay sees the same.
 
-**`Disk` and `DiskFile` are traits so that tests can replace the disk.** `Log<F = File>` is generic over the file, with the real one as the default. `create_on` and `open_on` take the disk to use.
+**`read_batch` is the one place that decides what is a batch.** Opening uses it on the whole file, the readers use it again, and the upgrade uses it on version 1. The readers hold one batch at a time.
 
-**`unusable`** is set by a failed write or sync. After that, `append` does not touch the disk again.
+**`batches` in `Log` is the index:** where each batch starts and what came before it. Removing is then a truncate and a shorter index.
+
+**`Disk` and `DiskFile` are traits so that tests can replace the disk.** `Log<F = File>` is generic over the file, with the real one as the default. The calls ending in `_on` take the disk to use.
+
+**`unusable`** is set by a failed write, sync or removal. After that, nothing touches the disk again.
 
 ## The exchange
 
@@ -363,7 +378,7 @@ Make the folder first, with `mkdir -p target/exchange`. It prints how many messa
 
 [`example.json`](../bins/exchange/example.json) shows every field but three: `door`, the [web service's login](stage-2-people.md#how-the-two-programs-talk), `login_timeout_ms` (10,000 if left out) and `idle_timeout_ms` (15,000). Account numbers are 1 to 999, and no username may be a number from 1,000 to 999,999, because those are the door's accounts. Money is in whole dollars. A username has at most 6 characters and a password at most 10, because SoupBinTCP leaves no more room.
 
-**The config starts every trading day.** A new log begins with the stocks, accounts, deposits and market open, saved as commands. A restart on the same day checks that the config still describes the same setup, and refuses to start if it does not. Passwords are not part of it and can be changed at any time. The config is tried on a spare engine first, so a mistake in it never reaches a log. A change to stocks or money takes effect on the next day.
+**The config starts every trading day.** A new log begins with an [opening](log-format.md#the-opening): the stocks, accounts, deposits and market open, saved as commands. A restart on the same day checks that the config still describes the same setup, and refuses to start if it does not. Passwords are not part of it and can be changed at any time. The config is tried on a spare engine first, so a mistake in it never reaches a log. A change to stocks or money takes effect on the next day.
 
 ### A new trading day
 
@@ -372,7 +387,7 @@ The day is the date in UTC. The engine thread looks at the clock before each bat
 1. It closes the market, saved in the old log like any command. Waiting orders are cancelled, and the old streams carry the cancellations.
 2. It works out the opening of the new day: the config's setup, then `Join` and `DepositShares` for everyone who joined, with what they closed with. `Engine::carry_over` lists these.
 3. It tries that opening on a spare engine. If anything would be refused, for example because the config dropped a stock that someone holds, the program stops and nothing is lost. Put the stock back and start again.
-4. It creates the new log with the whole opening already in it ([as one step](log-format.md#creating-a-file)).
+4. It creates the new log with the whole opening already in it ([as one step](log-format.md#creating-a-file)). Message numbers carry on from the old log.
 5. It builds new streams, makes them current and ends the old ones. A client gets the rest of its stream, then SoupBinTCP's end of session.
 
 Orders still waiting in the queue from the old day are dropped, unconfirmed. Their request numbers must not count against the new day.
@@ -667,8 +682,10 @@ For each number of clients and each rate it starts a fresh exchange on free port
 | `bins/marketdata/tests/live_service.rs` | The live service against the real exchange: late and slow viewers, a kill and restart, a lost log, an earlier day, a change of day |
 | `bins/marketdata/tests/measure.rs` | Delay and viewer count, [measured](benchmarks.md#the-live-feed-to-viewers) only when asked for |
 | `crates/client/tests/follow.rs` | Reconnecting to a pretend exchange, following a later day, and refusing an earlier one or a different history |
-| `crates/sequencer/tests/log.rs` | The file byte for byte, numbering, times, headers, limits and locking |
-| `crates/sequencer/tests/damage.rs` | A real file cut at every byte, every bit flipped, and damaged lengths |
+| `crates/sequencer/tests/log.rs` | The file byte for byte, numbering, times, headers, limits, locking, and saving, removing and reading batches |
+| `crates/sequencer/tests/ballot.rs` | The ballot byte for byte, every cut and flipped bit, and what it refuses to save |
+| `crates/sequencer/tests/upgrade.rs` | Version 1 files built byte by byte, whole, cut and damaged |
+| `crates/sequencer/tests/damage.rs` | A real file with an opening cut at every byte, every bit flipped, and damaged lengths |
 | `crates/sequencer/tests/crash/` | A pretend disk with power failures and failing calls, fixed cases and random ones |
 | `crates/sequencer/tests/process.rs` | Real processes: a writer killed at random moments, and a second opener |
 | `bins/exchange/tests/suite/trading.rs` | Real clients against the real program: trading, every kind of reply, the feed, logins and resuming |
@@ -676,6 +693,7 @@ For each number of clients and each rate it starts a fresh exchange on free port
 | `hostile.rs` | Bad bytes, silent, slow and flooding clients |
 | `failures.rs` | A disk that stalls, fails or refuses a write, a clock that goes back, and orders waiting at midnight |
 | `door.rs` | Every rule of the private door and of bot keys |
+| `upgrade.rs` | Starting on a version 1 log: the same replies, feed and door stream, also from an earlier day |
 | `days.rs` | Changes of day: balances carried over, disk failures at every step, and kills around midnight |
 | `crash.rs` | The program killed under load, again and again |
 | `bins/bots/tests/suite/portfolio.rs`, `decisions.rs` | What a bot thinks it can spend, and what makers and takers do, without sockets |

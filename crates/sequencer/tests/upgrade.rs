@@ -107,6 +107,19 @@ fn a_version_one_log_becomes_version_two_and_the_original_is_kept() {
 }
 
 #[test]
+fn a_version_one_log_longer_than_one_piece_of_copying_is_kept_whole() {
+    let long: Vec<Vec<(u64, Vec<u8>)>> = (0..60_u8)
+        .map(|number| vec![(u64::from(number), vec![number; 60_000])])
+        .collect();
+    let original = one_log_of(&long);
+    assert!(original.len() > 3 * 1024 * 1024);
+    let home = Home::with(&original);
+    let log = Log::open(&home.path(), HEADER).unwrap();
+    assert_eq!(read(&log).len(), 60);
+    assert_eq!(fs::read(home.kept()).unwrap(), original);
+}
+
+#[test]
 fn a_version_one_log_cut_at_any_byte_keeps_every_whole_batch() {
     let whole = one_log_of(&batches());
     let ends: Vec<usize> = (0..=3)

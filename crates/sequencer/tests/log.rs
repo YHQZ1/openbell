@@ -864,3 +864,27 @@ fn the_caller_hears_of_a_cut_before_it_and_can_stop_it() {
         .unwrap(),
     );
 }
+
+#[test]
+fn a_follower_whose_opening_is_stamped_later_than_the_leaders_first_message_cannot_save_it() {
+    let folder = folder();
+    let previous = Mark { term: 1, number: 9 };
+    let first_message = [Entry {
+        time: 100,
+        bytes: b"order",
+    }];
+    for (opened_at, accepted) in [(100, true), (101, false)] {
+        let path = folder.path().join(format!("{opened_at}.log"));
+        let opening = [Entry {
+            time: opened_at,
+            bytes: b"opening",
+        }];
+        let mut follower = Log::create_with_on(&OsDisk, &path, HEADER, previous, &opening).unwrap();
+        let saved = follower.save(10, 1, &first_message);
+        match saved {
+            Ok(()) => assert!(accepted),
+            Err(Error::TimeWentBack) => assert!(!accepted),
+            Err(error) => panic!("{error}"),
+        }
+    }
+}
