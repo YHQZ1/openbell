@@ -210,6 +210,14 @@ fn an_intact_header_after_the_damage_is_enough_to_refuse() {
 }
 
 #[test]
+fn one_later_batch_right_after_a_damaged_single_message_is_enough_to_refuse() {
+    let sample = Sample::new(&[vec![(1, b"first".to_vec())], vec![(2, b"second".to_vec())]]);
+    let mut bytes = sample.bytes.clone();
+    bytes[sample.ends[0]] ^= 1;
+    sample.assert_refused(&bytes, 0, "only one later batch");
+}
+
+#[test]
 fn bytes_after_a_damaged_body_mean_something_was_written_later() {
     let sample = Sample::small();
     let mut bytes = sample.bytes.clone();
