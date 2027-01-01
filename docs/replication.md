@@ -54,4 +54,48 @@ Only a leader that has applied its own empty message, and has no new day due, le
 
 ## Comparing copies
 
-Every machine takes the engine's fingerprint at the same places: after each empty message and after every message whose number is a multiple of a fixed step. The leader sends its latest one, with its clock. A follower with another value at that number stops.
+Every machine takes the engine's fingerprint at the same places: after each empty message and after every message whose number is a multiple of a fixed step. The leader sends its latest one, with its clock. A follower with another value at that number stops. The step is 10,000 messages, because a fingerprint reads every resting order: 95 µs with 1,000 of them, 1.3 ms with 10,000, 15 ms with 100,000 and 140 ms with a million (release build, Apple M-series).
+
+## Running it
+
+```bash
+cargo run --release -p openbell-exchange -- --config bins/exchange/example.json --logs target/a \
+  --machine A --machines 127.0.0.1:7950,127.0.0.1:7951,127.0.0.1:7952
+```
+
+`--machine` says which one this is. `--machines` gives the address each of A, B and C listens on for the other two, in that order. Both or neither. The three need the same list, a config with the same stocks, accounts and deposits and the same rules, and each needs its own folder. On one computer they also need their own `--port`, `--feed-port` and `--door-port`.
+
+A machine prints `leading, term N` or `not leading, term N` when that changes, and says why it refused another. **The connections between machines are not encrypted or authenticated.** Put them only on a network you trust.
+
+A brand-new set needs all three running to elect its first leader, because none of them can yet be sure of what it has seen. After that two are enough.
+
+### Starting from a folder that one machine wrote
+
+Stop the exchange, copy its whole log folder to all three machines, and start them. Each starts as unsure, because there is no ballot, and they agree among themselves.
+
+Files from before log version 2 number their messages from 1 in every file, so they cannot be chained to the ones after them. A machine that needs messages from such a day cannot be sent them, and the leader says so: copy a healthy machine's folder to it.
+
+Running a shared folder on one machine again is refused, because it would add messages the other two never saw. Deleting the `ballot` file allows it, at the price of leaving the other two behind for good.
+
+## Between machines
+
+Each machine opens one connection to each other machine and only sends on it. The first frame each way is a hello. A frame is a 4-byte length, then a kind byte and its fields. Numbers are big-endian, a flag is a byte 0 or 1, a machine is a byte 0, 1 or 2, and a mark is a term and a number, 8 bytes each. A length over 4 MiB and 1 KiB, unknown kind, wrong flag, short frame or leftover byte closes the connection.
+
+| Kind | Frame | Fields, in order (u64 unless said) |
+|---|---|---|
+| 1 | Hello | `OBELPEER` (8 bytes), version (u16, 1), machine, rules version (u32), setup fingerprint (32 bytes) |
+| 2 | AskVote | term, trial flag, last mark, candidacy |
+| 3 | Vote | term, trial flag, granted flag, sure flag, candidacy |
+| 4 | Append | term, round, previous mark, committed; proof flag, then nonce, end, third-is-sure flag; batch flag, then batch term, first number, count (u32), day (u32), and for each entry its time, length (u32) and bytes |
+| 5 | Appended | term, round, accepted flag, through, sure flag, nonce |
+| 6 | Check | term, clock; state flag, then message number and fingerprint |
+
+A hello is refused, with the reason printed, if the version, rules or setup differ, or the machine is not the one expected at that address.
+
+An entry's bytes are empty (a new leader's first message), `1` and a day as u32 (a new day), or an engine command.
+
+## What it does not do
+
+- Catching up is one batch per disk sync on the follower. A machine days behind takes as long as the days had batches.
+- The client streams and every recent batch not yet applied or sent are in memory.
+- The bots, web service and market data service know one address. They do not yet follow a leader.

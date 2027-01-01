@@ -84,6 +84,20 @@ OPENBELL_CRASH_ROUNDS=1500 cargo test --release -p openbell-exchange --test suit
 
 Set `OPENBELL_CRASH_SEED` to reuse a seed. It repeats the orders, but not the exact moments of the kills.
 
+## Tests for three machines
+
+- `bins/exchange/src/cluster/tests.rs` drives the core thread alone, with a pretend second machine, a disk that answers when told and a clock moved by hand. One test for each rule.
+- `bins/exchange/tests/suite/cluster.rs` runs the real program three times over, with kills, `SIGSTOP`, lost folders, cut logs and midnight. One test runs three in one process with a failing disk.
+- `wire.rs` checks the frames between machines.
+
+As above, **none of it is a power failure**, and all three machines run on one computer, so the network never splits or delays. The [simulator](raft.md) covers those for the rules, not for the driver.
+
+The kill test kills the leader again and again and prints how long each takeover took, from the kill to an order confirmed by the next leader. It fails if 99 in 100 is not under 2 seconds. The normal run kills four times:
+
+```bash
+OPENBELL_CLUSTER_KILLS=1000 cargo test --release -p openbell-exchange --test suite leaders_killed -- --nocapture
+```
+
 ## Tests for the change of day
 
 No test waits for a real midnight. Tests either give the server a clock they move by hand, or start the program with `--now` a fraction of a second before midnight. `bins/exchange/tests/suite/days.rs`:
@@ -188,6 +202,7 @@ rustup toolchain install nightly-2026-12-15 --profile minimal --no-self-update
 | `frames` | `FrameReader` agrees with a simple splitter, however small the pieces it reads |
 | `ouch_inbound`, `ouch_outbound` | A decoded message survives encoding, and every field we keep is written where it was read |
 | `soup` | `PacketReader` gives the same packets wherever the stream is cut, and agrees with a simple splitter |
+| `peer` | A frame between machines that decodes encodes back to the same frame |
 
 CI runs each target for 30 seconds. A failing input is saved under `fuzz/artifacts/`. Turn it into a regression test before fixing the bug.
 

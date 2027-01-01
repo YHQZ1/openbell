@@ -2,7 +2,7 @@
 
 How `crates/raft` decides, how `crates/sim` tries to break it, and what that does and does not show. Why there are three machines at all is in the [stage 3 design](stage-3-unkillable.md). The algorithm is [Raft](https://raft.github.io/raft.pdf); Figure 2 of the paper is the best companion to this page.
 
-The exchange does not use these rules yet. Only the simulator and the tests drive them.
+The [exchange on three machines](replication.md) drives these rules, as the simulator does.
 
 ## The shape
 

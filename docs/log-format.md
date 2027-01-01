@@ -156,7 +156,7 @@ Only the newest file is opened, so older days stay in version 1. A program from 
 
 ## The ballot, 24 bytes
 
-What a machine must remember besides its log. Nothing writes it yet: it is for the three copies.
+What a machine must remember besides its log. [Three machines](replication.md) write it, as `ballot` in the log folder.
 
 | Byte | Size | Field |
 |---|---|---|
