@@ -1,10 +1,10 @@
 # Progress
 
-Last updated: 1 January 2027
+Last updated: 2 January 2027
 
 **Now:** stage 2 of 5, [a working exchange](stage-2-exchange.md). Stage 1 is finished.
 
-**Next:** building the [part for people](stage-2-people.md), starting with the exchange's private door and the login service.
+**Next:** building the [part for people](stage-2-people.md), now the pages. The exchange's private door and the login service are built.
 
 ## Stage 1
 
@@ -74,3 +74,5 @@ Last updated: 1 January 2027
 **2 January 2027.** Published [v0.1.0](https://github.com/YHQZ1/openbell/releases/tag/v0.1.0), the end of stage 1.
 
 **2 January 2027.** Built `bins/web`, the [web service](web-service.md) that logs people in and trades for them. It has no pages yet, and has met only a pretend GitHub and a pretend exchange. Its author planted 48 bugs. Review planted 24 more and nine got past the tests: one showed a line that was not needed, now removed, and new tests catch the other eight.
+
+**2 January 2027.** The exchange changes day by itself at midnight UTC, and people keep their money and shares. Its [private door](stage-2-people.md#how-the-two-programs-talk) lets the web service open accounts, trade for people and hand over bot keys. The web service and the exchange now run together in tests: kills, a bot with its own key, and a midnight. GitHub is still a pretend one. Review planted bugs in this part too: two got past the tests, and new tests now cover both.

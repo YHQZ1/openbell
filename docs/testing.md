@@ -99,7 +99,7 @@ Most of what matters is tested without a network. `simulation.rs` connects the b
 
 ## Tests for the web service
 
-`bins/web/tests/suite/` runs the service inside the test, with three stand-ins: a pretend GitHub, a pretend exchange that speaks the door and the feed and runs the real engine, and a Postgres server of its own.
+`bins/web/tests/suite/` runs the service inside the test, with three stand-ins (`real.rs` uses the real exchange): a pretend GitHub, a pretend exchange that speaks the door and the feed and runs the real engine, and a Postgres server of its own.
 
 **Postgres is needed to run the tests.** They look for `initdb` and `pg_ctl` in the usual Homebrew and Linux folders and on the `PATH`. Each test program starts one server in a temporary folder, reached only by a Unix socket, gives every test its own database, and removes the folder when it ends. No server that is already running is touched.
 
@@ -113,6 +113,7 @@ Most of what matters is tested without a network. `simulation.rs` connects the b
 | `portfolio.rs` | 10,000 random trades, each portfolio compared with the engine's balances |
 | `units.rs` | Prices, the rate limit and the settings file |
 | `crash.rs` | The real program, killed at random moments while clicks are sent and sent again |
+| `real.rs` | The real exchange in place of the pretend one: a person and their bot trade, keep it past midnight, and every click trades once while the exchange is killed |
 
 `crash.rs` checks that every click was carried out exactly once, and that nothing secret is in the logs. It kills 8 times. For a longer run, and to repeat one with the seed it printed:
 

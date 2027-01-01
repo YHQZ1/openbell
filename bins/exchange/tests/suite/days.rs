@@ -712,3 +712,27 @@ fn killing_it_around_midnight_loses_nobody_and_pays_nobody_twice() {
     assert!(confirmed.len() > 20, "the load was too light");
     assert!(crossed > 0, "no midnight was ever crossed while running");
 }
+
+#[test]
+fn a_client_that_stays_after_its_day_has_ended_is_closed_even_if_it_sends_heartbeats() {
+    const IDLE: Duration = Duration::from_millis(600);
+    let home = Home::with_config(&format!(r#"{DOOR},"idle_timeout_ms":{}"#, IDLE.as_millis()));
+    let (now, clock) = movable(&home);
+    let server = serve(&home, &home.logs(), &Switch::default(), clock);
+    let asha = Client::join(server.orders, USERS[0], 1);
+    let heartbeat = encode(&ClientPacket::Heartbeat);
+    let beats_until_closed = |limit: Duration| {
+        let started = Instant::now();
+        while started.elapsed() < limit {
+            if (&asha.socket).write_all(&heartbeat).is_err() {
+                return true;
+            }
+            thread::sleep(Duration::from_millis(50));
+        }
+        false
+    };
+    assert!(!beats_until_closed(IDLE * 2), "closed during its day");
+    now.fetch_add(DAY_NANOS, Ordering::SeqCst);
+    asha.has_been_ended();
+    assert!(beats_until_closed(PATIENCE), "it was let stay");
+}

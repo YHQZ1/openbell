@@ -1355,6 +1355,7 @@ dependencies = [
  "axum",
  "base64 0.22.1",
  "getrandom 0.3.4",
+ "openbell-client",
  "openbell-engine",
  "openbell-protocol",
  "openbell-replay",

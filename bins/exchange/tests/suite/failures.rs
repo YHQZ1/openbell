@@ -10,6 +10,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use openbell_exchange::{Clock, Config, Error, Options, Server};
+use openbell_protocol::door::Request;
 use openbell_protocol::itch::Side;
 use openbell_protocol::ouch::{Outbound, TimeInForce};
 use openbell_protocol::soup::ClientPacket;
@@ -399,4 +400,46 @@ fn nothing_is_said_of_a_new_account_until_it_is_saved() {
     door.hears_nothing_for(Duration::from_millis(1_500));
     switch.set(Syncs::Work);
     assert_eq!(door.told(), Told::Joined(1_000, 5));
+}
+
+#[test]
+fn orders_already_received_from_a_bot_are_dropped_when_its_key_is_switched_off() {
+    const ALICE: u32 = 1_000;
+    const WAITING: u32 = 1_024;
+    const MARKER: Told = Told::Joined(5_000, 1);
+    let home = Home::with_config(DOOR);
+    let switch = Switch::default();
+    let clock = stopped_at(home.at("000000") + 7);
+    let server = serve(&home, &home.logs(), &switch, clock);
+    let door = Client::join(server.door.unwrap(), WEB, 1);
+    door.join_person(ALICE, 10_000_000_000);
+    door.told();
+    door.give_key(ALICE, "alicekey");
+    door.ask(&Request::KeysReady);
+    door.join_person(5_001, 1);
+    door.told();
+    let alice = Client::join(server.orders, ("1000", "alicekey"), 1);
+
+    switch.set(Syncs::Wait);
+    alice.send(&buy(1));
+    alice.hears_nothing_for(Duration::from_millis(200));
+    let mut flood = Vec::new();
+    for user_ref in 2..=WAITING + 200 {
+        let mut message = Vec::new();
+        buy(user_ref).encode(&mut message);
+        flood.extend(encode(&ClientPacket::UnsequencedData(&message)));
+    }
+    (&alice.socket).write_all(&flood).unwrap();
+    thread::sleep(Duration::from_millis(300));
+    door.ask(&Request::KeyOff { account: ALICE });
+    assert!(is_closed(&alice.socket));
+    switch.set(Syncs::Work);
+
+    let in_the_engine_waiting_and_being_sent = 1 + WAITING + 1;
+    for _ in 0..in_the_engine_waiting_and_being_sent {
+        assert!(matches!(door.told(), Told::Order(ALICE, _)));
+    }
+    thread::sleep(Duration::from_millis(200));
+    door.join_person(5_000, 1);
+    assert_eq!(door.told(), MARKER);
 }
