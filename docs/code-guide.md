@@ -16,7 +16,7 @@ crates/engine, crates/sequencer, crates/protocol
 bins/web/src/                 logs people in and trades for them
         | OUCH through the exchange's private door, ITCH feed out
 
-web/                          the terminal, in a browser
+web/                          the pages and the terminal, in a browser
         | WebSocket
 bins/marketdata/src/          plays a file, or follows the running exchange
         | uses                (live mode, and the bots, reach the exchange through crates/client)
@@ -294,6 +294,8 @@ exchange --(one feed connection)--> Board <--read by-- one Watcher per viewer --
 **After a restart of the exchange** the [client](#the-client-library) asks for the next message it needs, so the books carry on where they were. On a new trading day the books and trades are cleared and filled again from the new stream, and the chosen stock stays chosen. A lost log or an earlier day ends in `broken`, and the service has to be restarted: a book built from two different histories would look right and be wrong.
 
 ## The terminal's three sources
+
+The terminal is the market page of [the pages](pages.md), which also explains the buying, selling and portfolio code.
 
 The screen only knows the `MarketSource` interface in [types.ts](../web/src/market/types.ts). `simulatedSource.ts` invents a market and `serviceSource.ts` reads the service, replaying or live. `VITE_MARKET_SOURCE` picks `replay` or `live`, and `VITE_MARKET_URL` changes the service's address.
 

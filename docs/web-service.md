@@ -1,6 +1,6 @@
 # The web service
 
-`bins/web` logs people in with GitHub and trades for them. It is the backend only: there are no pages for it yet. What it is for is in the [design](stage-2-people.md).
+`bins/web` logs people in with GitHub and trades for them. Its [pages](pages.md) are in `web/`. What it is for is in the [design](stage-2-people.md).
 
 It talks to the exchange through the [private door](stage-2-people.md#how-the-two-programs-talk). Most of its tests use a pretend exchange that runs the real matching engine, because it can be made to fail at exact moments. `real.rs` uses the real one. GitHub is always a pretend one, so a real login has not been tried yet.
 
