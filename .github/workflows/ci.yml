@@ -18,3 +18,13 @@ jobs:
         with:
           tool: cargo-machete@0.10.1,cargo-deny@0.22.3
       - run: ./scripts/check.sh
+  fuzz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup show
+      - run: cargo install --locked cargo-fuzz@0.13.2
+      - run: rustup show
+        working-directory: fuzz
+      - run: ./scripts/fuzz.sh 30

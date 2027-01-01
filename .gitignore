@@ -3,3 +3,6 @@
 !/data/README.md
 .DS_Store
 .env
+/fuzz/target
+/fuzz/corpus
+/fuzz/artifacts

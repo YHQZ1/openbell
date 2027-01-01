@@ -38,12 +38,41 @@ A test is added together with the code it covers, never as an empty placeholder.
 | **Unit** | Does this small piece work? | Beside the code | Framing, order book | Every new crate |
 | **Integration** | Does a crate or program work from the outside? | `tests/` in each crate | Parser, order book, replay program | Every new crate |
 | **Property** | Does it hold for any input? | `tests/`, with `proptest` | Parser never panics, book matches a simple, slow version | Every new crate |
-| **Fuzz** | Can hostile input break it? | `fuzz/` | None | Parsers, stage 1 |
+| **Fuzz** | Can hostile input break it? | `fuzz/` | ITCH parser and frame reader | Every new decoder |
 | **Regression** | Did an old bug return? | Beside the related tests | Price priority, cancelled orders, partial fills in the book | Every bug we fix, plus each remaining bug in [lessons-from-v1](lessons-from-v1.md) |
 | **Replay** | Same input, same result? | `tests/` | None | State hash, stage 1 |
 | **End-to-end** | Does an order travel through the whole system? | `tests/` at the root | None | Stage 2 |
 | **Load** | How does it behave under heavy traffic? | `bins/bots`, `benches/` | None | Book benchmark in stage 1, full load in stage 2 |
 | **Crash and chaos** | Is anything lost when machines fail? | `crates/sim`, `tests/` | None | Stage 3 |
+
+## Fuzzing
+
+Fuzzing feeds a parser generated input and keeps the inputs that reach new code.
+
+```bash
+./scripts/fuzz.sh 60
+```
+
+The number is seconds per target, 10 if left out. Both targets run at once. It needs one more tool:
+
+```bash
+cargo install --locked cargo-fuzz@0.13.2
+```
+
+It also needs a nightly compiler, pinned in `fuzz/rust-toolchain.toml`. The rest of the project stays on stable. Install the nightly by hand with the command below. Without `--no-self-update`, a failed update of `rustup` can leave every `cargo` command broken, which happened to us once.
+
+```bash
+rustup toolchain install nightly-2026-12-15 --profile minimal --no-self-update
+```
+
+| Target | What must hold |
+|---|---|
+| `parse` | A parsed message matches the bytes it came from. An error describes what is actually wrong |
+| `frames` | `FrameReader` agrees with a simple splitter, however small the pieces it reads |
+
+CI runs each target for 30 seconds. A failing input is saved under `fuzz/artifacts/`. Turn it into a regression test before fixing the bug.
+
+**One gap:** `cargo-deny` does not check the dependencies of `fuzz/`. They are used only for testing.
 
 ## When a bug is found
 
