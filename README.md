@@ -30,7 +30,8 @@ Three promises, each of which has to be proven by a test before it is claimed he
 | Web service: GitHub login, buying and selling, portfolios and keys for people's own bots | Working. Tests use the real exchange and a pretend GitHub |
 | [Pages for people](docs/pages.md): front page, buying and selling, portfolio, bot key | Working in Chrome |
 | New trading day at midnight, keeping people's money and shares | Works |
-| Replication | Not built |
+| [Raft rules](docs/raft.md): who leads and what is committed on three machines, with a simulator that kills, cuts off and damages them | Working in the simulator. The exchange does not use them yet |
+| Replication of the exchange | Not built |
 
 Output from the first part of a real 2019 trading day:
 
@@ -162,6 +163,8 @@ crates/protocol/   wire formats, as a library
 crates/client/     log in to a feed and follow it, as a library
 crates/book/       order book for one stock, as a library
 crates/engine/     matching, accounts and money, as a library
+crates/raft/       who leads and what is committed on three machines, as a library
+crates/sim/        three pretend machines that fail in every way we can think of
 crates/sequencer/  the log that numbers and saves every message, as a library
 bins/exchange/     the exchange itself
 bins/bots/         trading bots and the load test

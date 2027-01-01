@@ -2,9 +2,9 @@
 
 Last updated: 2 January 2027
 
-**Now:** stage 2 of 5, [a working exchange](stage-2-exchange.md). Stage 1 is finished.
+**Now:** stage 3 of 5, [unkillable](stage-3-unkillable.md). Stages 1 and 2 are finished.
 
-**Next:** [stage 3](stage-3-unkillable.md), approved. First the simulator with the Raft rules, and version 2 of the log file, at the same time.
+**Next:** version 2 of the log file, then joining the Raft rules and the log into an exchange that runs on three machines.
 
 ## Stage 1
 
@@ -30,6 +30,16 @@ Last updated: 2 January 2027
 - [x] Bots and the first load test
 - [x] Our own feed in the terminal
 - [x] Login and trading for people
+
+## Stage 3
+
+- [x] Design, approved by the owner
+- [x] [Raft rules and the crash simulator](raft.md)
+- [ ] Log file, version 2
+- [ ] Three programs that replicate one exchange
+- [ ] Clients that find the leader
+- [ ] Killing real leaders under load
+- [ ] The page that shows the three machines
 
 ## Open questions
 
