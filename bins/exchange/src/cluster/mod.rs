@@ -723,7 +723,7 @@ impl Driver {
                 self.turning_day = true;
                 self.propose(gateway, peers)?;
             }
-        } else if self.open && !self.turning_day && self.last - self.applied < MOST_UNCOMMITTED {
+        } else if self.open && self.last - self.applied < MOST_UNCOMMITTED {
             let day = self.book.today.day;
             self.waiting = commands
                 .try_iter()

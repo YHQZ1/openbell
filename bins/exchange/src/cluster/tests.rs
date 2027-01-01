@@ -900,3 +900,24 @@ fn another_deposit_gives_another_setup_to_compare() {
     assert_ne!(fingerprint_of(&ours), fingerprint_of(&theirs));
     assert_eq!(fingerprint_of(&ours), fingerprint_of(&config().setup));
 }
+
+#[test]
+fn a_new_leader_with_much_to_apply_lets_nobody_in_until_it_has() {
+    let mut rig = Rig::new();
+    let requests: Vec<u32> = (1..=2_500).collect();
+    rig.b_says(append(1, 0, 2_500, 0), orders(at(NOON), &requests));
+
+    rig.until("it opens its doors", |rig| rig.gateway.is_open());
+
+    assert_eq!(rig.replies(), 2_500);
+}
+
+#[test]
+fn a_follower_stops_applying_where_the_committed_number_is() {
+    let mut rig = Rig::new();
+
+    rig.b_says(append(1, 0, 3, 1), orders(at(NOON), &[1, 2, 3]));
+    rig.for_a_while(Duration::from_millis(50));
+
+    assert_eq!(rig.replies(), 1);
+}
