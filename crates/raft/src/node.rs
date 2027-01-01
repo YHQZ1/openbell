@@ -188,7 +188,6 @@ impl Raft {
 
     pub(crate) fn enter(&mut self, term: u64, vote: Option<Id>, out: &mut Vec<Action>) {
         self.step_down(out);
-        self.disk.held.clear();
         self.ballot.term = term;
         self.ballot.vote = vote;
         self.following = Following::new(self.random.next());

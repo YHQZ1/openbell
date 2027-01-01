@@ -184,6 +184,16 @@ Each was put into a copy of the code, one at a time, and seeds were run from 0. 
 
 The earlier-term mistake is rare as a failure: it needs a leader to die between two acknowledgements a millisecond apart. The rule check finds it almost at once. The second row for it is the same mistake with that check removed.
 
+### What the simulator misses
+
+Review planted 24 more. The simulator and the tests caught 9. The other 15 each passed 150,000 seeds:
+
+- **Most only waste time,** such as standing for election while a healthy leader is talking. The simulator does not ask how well trading goes during faults.
+- **A few need an exact order of events,** such as a follower losing its disk just before the leader's own save finishes.
+- **One showed a line that was not needed,** which was removed.
+
+`crates/raft/tests/suite/guards.rs` now tests the other 14 directly, and each test was seen to fail with its bug put back. So a passing simulator is not enough by itself: a new rule also needs a direct test.
+
 ## Bugs it found
 
 | Bug | What happened | Test |

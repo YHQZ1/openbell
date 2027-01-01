@@ -93,3 +93,5 @@ Last updated: 2 January 2027
 **2 January 2027.** Stage 2 is finished. The owner bought 200 shares in the browser, in two fills, and the portfolio was right to the cent. Every bug from version one that belongs to stage 2 now has a [named test](lessons-from-v1.md). One was missing: an order whose cost wraps around to zero in 32 bits.
 
 **2 January 2027.** Published [v0.2.0](https://github.com/YHQZ1/openbell/releases/tag/v0.2.0), the end of stage 2. The owner approved the [design for stage 3](stage-3-unkillable.md) with all four choices as recommended.
+
+**2 January 2027.** Built the [Raft rules and the crash simulator](raft.md). A million simulated runs pass on the worker's final code, and every well-known mistake planted in it is caught. It found three gaps in the design, now closed. Review planted 24 more bugs. 15 got past the tests and 150,000 runs each: 14 now have direct tests, and one showed a line that was not needed. Nothing uses the rules yet.
