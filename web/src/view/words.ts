@@ -68,7 +68,8 @@ function problemText(problem: Problem): string {
       'A new trading day started before an answer came. The order was not sent again. Check your portfolio.',
     'day-changed-unsent': 'A new trading day has started. Nothing was sent. Try again.',
     'day-ended': 'The trading day ended. Waiting orders are cancelled at midnight UTC.',
-    'logged-out': 'This page stopped following your last order. Your portfolio shows what happened.',
+    'logged-out':
+      'This page stopped following your last order. Your portfolio shows what happened.',
     unreadable: 'The service gave an answer this page cannot read. Check your portfolio.',
   }[problem];
 }
