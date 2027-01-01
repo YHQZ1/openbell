@@ -4,6 +4,11 @@ import { matching, moveHighlight, searchText } from '../view/picker';
 import { useMarket } from './useMarket';
 
 const MOST_SHOWN = 50;
+const HINTS = {
+  simulated: 'Invented companies.',
+  recorded: 'The recording has no company names.',
+  live: 'Invented stocks, traded by bots.',
+};
 
 interface Props {
   readonly source: MarketSource;
@@ -18,7 +23,6 @@ export function Picker({ source, onClose }: Props) {
   const [highlight, setHighlight] = useState(0);
   const { shown, total } = matching(instruments, query, MOST_SHOWN);
   const highlighted = shown[highlight];
-  const recorded = source.kind === 'recorded';
 
   useEffect(() => {
     if (!dialog.current?.open) dialog.current?.showModal();
@@ -43,7 +47,7 @@ export function Picker({ source, onClose }: Props) {
         aria-activedescendant={highlighted ? `stock-${highlighted.symbol}` : undefined}
         autoComplete="off"
         spellCheck={false}
-        placeholder={recorded ? 'Symbol' : 'Symbol or name'}
+        placeholder={source.kind === 'simulated' ? 'Symbol or name' : 'Symbol'}
         value={query}
         onChange={(event) => {
           setQuery(searchText(event.target.value));
@@ -84,10 +88,7 @@ export function Picker({ source, onClose }: Props) {
           {(total - shown.length).toLocaleString('en-US')} more. Type to narrow the list.
         </p>
       )}
-      <p className="muted hint">
-        {recorded ? 'The recording has no company names.' : 'Invented companies.'} ↑ ↓ to move,
-        Enter to open, Esc to close.
-      </p>
+      <p className="muted hint">{HINTS[source.kind]} ↑ ↓ to move, Enter to open, Esc to close.</p>
     </dialog>
   );
 }

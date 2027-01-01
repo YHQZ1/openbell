@@ -6,9 +6,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use openbell_bots::load::{Exchange, Heard, check};
-use openbell_bots::{
-    Connection, ExchangeConfig, Heard as Packet, Options, Outcome, Plan, RunError, Team, run,
-};
+use openbell_bots::{ExchangeConfig, Options, Outcome, Plan, RunError, Team, run};
+use openbell_client::{Connection, Heard as Packet};
 use openbell_protocol::soup::ClientPacket;
 use openbell_sequencer::{Entry, Header, Log};
 use tempfile::TempDir;
@@ -113,7 +112,7 @@ impl Market {
                 Packet::Message(message) => heard.feed.push(message),
                 Packet::Heartbeat => quiet += 1,
             }
-            openbell_bots::send(&connection.socket, &ClientPacket::Heartbeat).unwrap();
+            openbell_client::send(&connection.socket, &ClientPacket::Heartbeat).unwrap();
         }
         for (name, portfolio) in &outcome.portfolios {
             let account = self

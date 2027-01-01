@@ -1,4 +1,4 @@
-import type { Connect, Delay } from './replaySource';
+import type { Connect, Delay } from './serviceSource';
 
 export function browserSocket(url: string): Connect {
   return (events) => {

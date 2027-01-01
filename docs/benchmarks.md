@@ -1,6 +1,6 @@
 # Benchmarks
 
-How fast the [order book](code-guide.md#the-order-book) and the replay path are, [the exchange under load](#the-exchange-under-load), and where the time goes. Measured on 1 January 2027. One change has been made because of these figures: [stocks are kept in a list](#stocks-in-a-list-instead-of-a-tree).
+How fast the [order book](code-guide.md#the-order-book) and the replay path are, [the exchange under load](#the-exchange-under-load), [the live feed to viewers](#the-live-feed-to-viewers), and where the time goes. Measured on 1 January 2027. One change has been made because of these figures: [stocks are kept in a list](#stocks-in-a-list-instead-of-a-tree).
 
 ## Running them
 
@@ -285,6 +285,43 @@ The seven bots of [`market.json`](../bins/bots/market.json) ran against the exch
 | Log size at the end | 11.5 MB |
 
 Takers pay the spread on every trade, so their play money would run out in the end. This run does not show how long that takes. The exchange was not restarted during it; [tests](testing.md#tests-for-the-bots) do that.
+
+## The live feed to viewers
+
+How long a change takes to get from the exchange to a viewer of the [market data service](code-guide.md#live-mode), and how many viewers it serves before it falls behind.
+
+```bash
+cargo test --release -p openbell-marketdata --test measure -- --ignored --nocapture
+```
+
+Set `OPENBELL_BUSY=1` for the busy market, and `OPENBELL_VIEWERS=1,64,256` to choose the counts.
+
+### How it is measured
+
+[measure.rs](../bins/marketdata/tests/measure.rs) starts the real exchange and the seven bots, runs the service inside the test, and connects the viewers over real WebSockets, each watching one of the five stocks. For each count it waits 3 seconds and then measures for 10.
+
+The delay of a trade is the time from when a second feed client, logged in straight to the exchange, receives it to when a viewer receives the update that carries it. So it is what the service adds to the feed. It does not include the exchange's own work and disk sync, which [the load test](#results) measures. Trades are timed at about 16 of the viewers.
+
+In the **busy** market an extra account also adds and cancels an order every 4 ms or so, so that every stock's book changes all the time. That pushes each viewer towards the limit of one update every 16.7 ms.
+
+### Results
+
+One run of each, on the laptop [above](#the-machine), on mains power. The viewers ran on the same machine as the service and took a share of it. Load averages were 5 to 15.
+
+| Viewers | Bots only: updates a second each | p50 ms | p99 ms | Busy: updates a second each | p50 ms | p99 ms |
+|---|---|---|---|---|---|---|
+| 1 | 10 | 4.7 | 18 | 43 | 13.0 | 15 |
+| 64 | 9 | 7.8 | 17 | 43 | 7.8 | 16 |
+| 256 | 9 | 7.9 | 17 | 44 | 8.9 | 16 |
+| 1,024 | 9 | 8.6 | 17 | 44 | 8.1 | 16 |
+| 2,048 | 9 | 12.3 | 30 | 44 | 8.4 | 17 |
+| 4,096 | 9 | 14.8 | 36 | 40 | 10.2 | 24 |
+| 6,144 | 9 | 17.0 | 57 | 27 | 76.7 | 131 |
+
+- **Most of the delay is the wait for a viewer's next tick.** Each connection is served about 60 times a second, so a change waits between 0 and 17 ms.
+- **It kept up with 4,096 viewers and fell behind at 6,144** in the busy market: viewers got 27 updates a second in place of about 44, about 170,000 messages a second in all. A viewer who falls behind gets fewer, larger updates, never a growing queue.
+- **The service accepts 1,024 viewers**, well inside what was measured. A viewer past that is told it is busy.
+- **Not measured:** viewers across a real network, slow links, or memory used per viewer.
 
 ## What these numbers do not show
 

@@ -79,6 +79,7 @@ fn first_order_accepted(order: &Inbound) -> Vec<u8> {
 
 fn serve_orders(listener: &TcpListener, fake: Fake, visits: &Sender<Visit>) {
     let mut messages = fake.replies_never_sent;
+    let mut answer: Option<Vec<u8>> = None;
     for socket in listener.incoming() {
         let mut socket = socket.unwrap();
         let (asked_for, session) = accept_login(&mut socket, messages);
@@ -91,6 +92,11 @@ fn serve_orders(listener: &TcpListener, fake: Fake, visits: &Sender<Visit>) {
             orders: Vec::new(),
             heartbeats: 0,
         };
+        if asked_for <= messages
+            && let Some(reply) = &answer
+        {
+            say(&mut socket, &ServerPacket::SequencedData(reply));
+        }
         let started = Instant::now();
         socket
             .set_read_timeout(Some(Duration::from_millis(100)))
@@ -109,6 +115,7 @@ fn serve_orders(listener: &TcpListener, fake: Fake, visits: &Sender<Visit>) {
                         messages = 1;
                         let reply = first_order_accepted(&order);
                         say(&mut socket, &ServerPacket::SequencedData(&reply));
+                        answer = Some(reply);
                     }
                 }
                 ClientPacket::Heartbeat => visit.heartbeats += 1,
@@ -212,12 +219,12 @@ fn an_order_never_answered_is_sent_again_exactly_as_before() {
 }
 
 #[test]
-fn an_answered_order_is_not_sent_again_and_the_next_reply_is_asked_for() {
+fn an_answered_order_is_not_sent_again_and_its_reply_is_not_counted_twice() {
     let (first, second) = two_visits(Fake {
         answer_one: true,
         ..Fake::default()
     });
-    assert_eq!(second.asked_for, 2);
+    assert_eq!(second.asked_for, 1);
     let answered = &first.orders[0];
     assert!(!second.orders.contains(answered), "{second:?}");
     let unanswered = &first.orders[1..10];
@@ -277,4 +284,51 @@ fn a_reply_that_arrives_after_trading_stops_is_still_heard() {
     let outcome = run(one_maker(), &options, &never, &mut Vec::new()).unwrap();
     assert_eq!(outcome.health.replies, 1);
     assert_eq!(outcome.portfolios[0].1.orders().len(), 1);
+}
+
+#[test]
+fn a_replaced_log_that_has_grown_past_what_was_heard_stops_the_bots() {
+    let orders = TcpListener::bind("127.0.0.1:0").unwrap();
+    let feed = TcpListener::bind("127.0.0.1:0").unwrap();
+    let options = Options {
+        orders: orders.local_addr().unwrap(),
+        feed: feed.local_addr().unwrap(),
+        report_every: None,
+        run_for: Some(Duration::from_secs(8)),
+    };
+    thread::spawn(move || serve_feed(&feed, 0));
+    thread::spawn(move || {
+        let mut first: Option<Vec<u8>> = None;
+        for socket in orders.incoming() {
+            let mut socket = socket.unwrap();
+            let messages = if first.is_some() { 5 } else { 0 };
+            let (asked_for, _) = accept_login(&mut socket, messages);
+            if asked_for == u64::MAX {
+                continue;
+            }
+            if let Some(mut other) = first.clone() {
+                other[8] ^= 1;
+                say(&mut socket, &ServerPacket::SequencedData(&other));
+                while read_packet(&mut socket).is_some() {}
+                return;
+            }
+            let order = loop {
+                let packet = read_packet(&mut socket).unwrap();
+                let packet = ClientPacket::decode(&packet).unwrap();
+                if let ClientPacket::UnsequencedData(message) = packet {
+                    let Decoded::Supported(order) = Inbound::decode(message).unwrap() else {
+                        panic!("unsupported order");
+                    };
+                    break order;
+                }
+            };
+            let reply = first_order_accepted(&order);
+            say(&mut socket, &ServerPacket::SequencedData(&reply));
+            first = Some(reply);
+        }
+    });
+    let never = AtomicBool::new(false);
+    let result = run(one_maker(), &options, &never, &mut Vec::new());
+    let error = result.map(|_| ()).unwrap_err().to_string();
+    assert!(error.contains("lost messages"), "{error}");
 }

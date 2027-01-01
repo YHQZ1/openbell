@@ -174,6 +174,10 @@ main {
   min-height: 0;
 }
 
+main.stale {
+  opacity: 0.45;
+}
+
 .panel {
   display: flex;
   flex-direction: column;

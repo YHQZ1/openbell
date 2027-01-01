@@ -1,6 +1,6 @@
 [package]
 name = "openbell-marketdata"
-description = "Plays a recorded ITCH file over a WebSocket"
+description = "Serves a recorded ITCH file, or the exchange's live feed, over a WebSocket"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -10,13 +10,18 @@ license.workspace = true
 [dependencies]
 axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio", "ws"] }
 flate2 = "1.2.0"
+openbell-client.workspace = true
 openbell-protocol.workspace = true
+openbell-book.workspace = true
 openbell-replay = { path = "../replay" }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.158"
-tokio = { version = "1.55.1", features = ["macros", "net", "rt-multi-thread", "sync"] }
+tokio = { version = "1.55.1", features = ["macros", "net", "rt-multi-thread", "sync", "time"] }
 
 [dev-dependencies]
+openbell-engine = { path = "../../crates/engine" }
+openbell-sequencer = { path = "../../crates/sequencer" }
+tempfile = "3.27.0"
 tungstenite = "0.29"
 
 [lints]

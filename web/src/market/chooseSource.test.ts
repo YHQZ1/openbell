@@ -7,6 +7,11 @@ describe('choosing the market source', () => {
     expect(chooseSource('', 'ws://x')).toEqual({ kind: 'simulated' });
     expect(chooseSource('simulated', undefined)).toEqual({ kind: 'simulated' });
     expect(chooseSource('replay', undefined)).toEqual({ kind: 'recorded', url: DEFAULT_URL });
+    expect(chooseSource('live', '')).toEqual({ kind: 'live', url: DEFAULT_URL });
+    expect(chooseSource('live', 'ws://127.0.0.1:9000/ws')).toEqual({
+      kind: 'live',
+      url: 'ws://127.0.0.1:9000/ws',
+    });
     expect(chooseSource('replay', 'ws://127.0.0.1:9000/ws')).toEqual({
       kind: 'recorded',
       url: 'ws://127.0.0.1:9000/ws',

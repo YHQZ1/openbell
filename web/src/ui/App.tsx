@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { MarketSource } from '../market/types';
 import { shortcut } from '../view/keys';
+import { isStale } from '../view/status';
 import { Charts } from './Charts';
 import { Header } from './Header';
 import { OrderBook } from './OrderBook';
@@ -17,8 +18,15 @@ export function App({ source }: { readonly source: MarketSource }) {
     (state) => state.symbol === undefined && state.instruments.length > 0,
   );
 
+  const stale = useMarket(source, isStale);
+
   useEffect(() => {
-    document.title = `Openbell · ${source.kind === 'simulated' ? 'simulated market' : 'Nasdaq replay'}`;
+    const titles = {
+      simulated: 'simulated market',
+      recorded: 'Nasdaq replay',
+      live: 'live market',
+    };
+    document.title = `Openbell · ${titles[source.kind]}`;
   }, [source]);
 
   useEffect(() => {
@@ -40,7 +48,7 @@ export function App({ source }: { readonly source: MarketSource }) {
           keyboardFocusedButton: target instanceof HTMLButtonElement && !focusedByPointer,
         },
       );
-      if (!action) return;
+      if (!action || (action === 'toggle-pause' && source.day === undefined)) return;
       event.preventDefault();
       if (action === 'open-picker') setPicking(true);
       else source.setPaused(!source.read().paused);
@@ -61,7 +69,7 @@ export function App({ source }: { readonly source: MarketSource }) {
           setPicking(true);
         }}
       />
-      <main>
+      <main className={stale ? 'stale' : undefined}>
         <OrderBook source={source} />
         <Charts source={source} />
         <Trades source={source} />

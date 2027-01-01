@@ -4,10 +4,16 @@ use std::net::{Shutdown, SocketAddr, TcpStream};
 use std::time::Duration;
 
 use openbell_protocol::soup::{ClientPacket, PacketReader, RejectCode, ServerPacket};
-
-use crate::config::Login;
+use serde::{Deserialize, Serialize};
 
 const PATIENCE: Duration = Duration::from_secs(10);
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Login {
+    pub username: String,
+    pub password: String,
+}
 
 #[derive(Debug)]
 pub enum ConnectError {

@@ -5,12 +5,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, sync_channel};
 use std::time::{Duration, Instant};
 
+use openbell_client::{News, follow};
 use openbell_protocol::itch;
 use openbell_protocol::ouch::{Inbound, Outbound};
 use openbell_protocol::soup::ClientPacket;
 
 use crate::config::{Member, Team};
-use crate::follow::{News, follow};
 use crate::health::Health;
 use crate::portfolio::Portfolio;
 use crate::view::View;
@@ -86,13 +86,9 @@ impl Desk {
         self.team.members.len()
     }
 
-    fn hear(&mut self, news: News) -> Result<(), RunError> {
+    fn hear(&mut self, (from, news): (usize, News)) -> Result<(), RunError> {
         match news {
-            News::Joined {
-                from,
-                socket,
-                behind,
-            } => {
+            News::Joined { socket, behind, .. } => {
                 self.health.logins += 1;
                 self.lines[from] = Line {
                     socket: Some(socket),
@@ -100,7 +96,7 @@ impl Desk {
                     resend: from < self.feed(),
                 };
             }
-            News::Message { from, bytes } => {
+            News::Message(bytes) => {
                 self.lines[from].behind = self.lines[from].behind.saturating_sub(1);
                 if from == self.feed() {
                     let message = itch::parse(&bytes)
@@ -120,7 +116,7 @@ impl Desk {
                     }
                 }
             }
-            News::Lost { from } => self.lines[from].socket = None,
+            News::Lost => self.lines[from].socket = None,
             News::Failed(why) => return Err(RunError::Connection(why)),
         }
         Ok(())
@@ -198,15 +194,14 @@ pub fn run(
     report: &mut dyn Write,
 ) -> Result<Outcome, RunError> {
     let (send, news) = sync_channel(NEWS_WAITING);
+    let follow_as = |from: usize, address, login| {
+        let send = send.clone();
+        follow(address, login, move |news| send.send((from, news)).is_ok());
+    };
     for (from, member) in team.members.iter().enumerate() {
-        follow(options.orders, member.login.clone(), from, send.clone());
+        follow_as(from, options.orders, member.login.clone());
     }
-    follow(
-        options.feed,
-        team.feed.clone(),
-        team.members.len(),
-        send.clone(),
-    );
+    follow_as(team.members.len(), options.feed, team.feed.clone());
     let mut desk = Desk {
         lines: (0..=team.members.len()).map(|_| Line::default()).collect(),
         team,
@@ -236,7 +231,7 @@ fn trade(
     desk: &mut Desk,
     options: &Options,
     stop: &AtomicBool,
-    news: &Receiver<News>,
+    news: &Receiver<(usize, News)>,
     report: &mut dyn Write,
 ) -> Result<(), RunError> {
     let started = Instant::now();

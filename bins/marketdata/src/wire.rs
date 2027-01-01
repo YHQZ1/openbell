@@ -30,6 +30,17 @@ impl From<Side> for TakerSide {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum FeedState {
+    #[default]
+    Connecting,
+    CatchingUp,
+    Live,
+    Lost,
+    Broken,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub struct TradeRow {
     pub id: u64,
@@ -88,6 +99,11 @@ pub enum Outgoing {
         trades: Vec<TradeRow>,
     },
     Update(Update),
+    Feed {
+        state: FeedState,
+        date: Option<String>,
+        reason: Option<String>,
+    },
     Error {
         code: ErrorCode,
         message: &'static str,

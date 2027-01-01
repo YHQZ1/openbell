@@ -4,6 +4,7 @@ use std::fs::File;
 use std::io::{self, Read, Write};
 use std::path::Path;
 
+use openbell_client::Login;
 use openbell_protocol::itch::Symbol;
 use serde::{Deserialize, Serialize};
 
@@ -47,13 +48,6 @@ pub struct Plan {
     pub seed: u64,
     pub stocks: Vec<Stock>,
     pub bots: Vec<Trader>,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Login {
-    pub username: String,
-    pub password: String,
 }
 
 #[derive(Debug, Serialize, Deserialize)]

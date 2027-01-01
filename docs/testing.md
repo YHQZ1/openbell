@@ -83,7 +83,7 @@ Set `OPENBELL_CRASH_SEED` to reuse a seed. It repeats the orders, but not the ex
 
 ## Tests for the bots
 
-The tests that start the real exchange, in `bins/bots/tests/suite/live.rs` and `load.rs`, first ask `cargo` to build it, so that they also work when only this package is tested.
+The tests that start the real exchange, in `bins/bots/tests/suite/live.rs`, `load.rs` and `bins/marketdata/tests/live_service.rs`, first ask `cargo` to build it, so that they also work when only this package is tested.
 
 Most of what matters is tested without a network. `simulation.rs` connects the bot code to the engine directly, delays replies and orders by random amounts, and fails if the engine ever refuses an order. It found that a cheaper, larger replacement could be refused, which is now a test in `portfolio.rs`.
 

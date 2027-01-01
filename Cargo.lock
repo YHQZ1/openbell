@@ -693,6 +693,7 @@ dependencies = [
 name = "openbell-bots"
 version = "0.1.0"
 dependencies = [
+ "openbell-client",
  "openbell-engine",
  "openbell-protocol",
  "openbell-replay",
@@ -700,6 +701,14 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+]
+
+[[package]]
+name = "openbell-client"
+version = "0.1.0"
+dependencies = [
+ "openbell-protocol",
+ "serde",
 ]
 
 [[package]]
@@ -731,10 +740,15 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "flate2",
+ "openbell-book",
+ "openbell-client",
+ "openbell-engine",
  "openbell-protocol",
  "openbell-replay",
+ "openbell-sequencer",
  "serde",
  "serde_json",
+ "tempfile",
  "tokio",
  "tungstenite",
 ]

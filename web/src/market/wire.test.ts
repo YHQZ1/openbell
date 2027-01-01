@@ -72,6 +72,13 @@ describe('messages from the service', () => {
       ],
     });
     expect(read[5]).toMatchObject({ ended: 'cut-off', seeking: true, symbol: undefined });
+    expect(read[7]).toEqual({
+      type: 'feed',
+      state: 'catching-up',
+      date: '2027-01-01',
+      reason: undefined,
+    });
+    expect(read[8]).toMatchObject({ state: 'broken', reason: 'the log was replaced' });
   });
 
   it('refuses what is not a version 1 message', () => {
@@ -121,5 +128,10 @@ describe('messages from the service', () => {
     expect(parse({ v: 1, type: 'instruments', symbols: [1] })).toBeUndefined();
     expect(parse({ v: 1, type: 'stock', symbol: 'A', trades: [1] })).toBeUndefined();
     expect(parse({ v: 1, type: 'error', code: 'busy' })).toBeUndefined();
+    const feed = { v: 1, type: 'feed', state: 'lost', date: null, reason: null };
+    expect(parse(feed)).toBeDefined();
+    for (const wrong of [{ state: 'gone' }, { date: 'today' }, { reason: 5 }]) {
+      expect(parse({ ...feed, ...wrong }), JSON.stringify(wrong)).toBeUndefined();
+    }
   });
 });

@@ -1,5 +1,6 @@
 use openbell_marketdata::{
-    Command, End, ErrorCode, Outgoing, Sample, TakerSide, TradeRow, Update, encode, parse_command,
+    Command, End, ErrorCode, FeedState, Outgoing, Sample, TakerSide, TradeRow, Update, encode,
+    parse_command,
 };
 use serde_json::Value;
 
@@ -70,7 +71,30 @@ fn every_message_looks_as_the_shared_examples_say() {
             code: ErrorCode::UnknownSymbol,
             message: "no stock has that symbol",
         },
+        Outgoing::Feed {
+            state: FeedState::CatchingUp,
+            date: Some("2027-01-01".to_owned()),
+            reason: None,
+        },
+        Outgoing::Feed {
+            state: FeedState::Broken,
+            date: None,
+            reason: Some("the log was replaced".to_owned()),
+        },
     ];
+    for (state, name) in [
+        (FeedState::Connecting, "connecting"),
+        (FeedState::Live, "live"),
+        (FeedState::Lost, "lost"),
+    ] {
+        let feed = Outgoing::Feed {
+            state,
+            date: None,
+            reason: None,
+        };
+        let sent: Value = serde_json::from_str(&encode(&feed)).unwrap();
+        assert_eq!(sent["state"], name);
+    }
     let examples: Vec<Value> = serde_json::from_str(include_str!("messages.json")).unwrap();
     let sent: Vec<Value> = messages
         .iter()

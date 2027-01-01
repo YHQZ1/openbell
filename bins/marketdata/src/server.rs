@@ -16,11 +16,14 @@ use flate2::bufread::MultiGzDecoder;
 use openbell_protocol::frame::FrameReader;
 use tokio::net::TcpListener;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc};
+use tokio::time::MissedTickBehavior;
 
+use crate::live::{Live, Watcher};
 use crate::viewer::{Start, Viewer};
 use crate::wire::{Command, ErrorCode, Outgoing, Rejected, encode, parse_command};
 
 pub const MAX_VIEWERS: usize = 4;
+pub const LIVE_VIEWERS: usize = 1_024;
 
 const TICK: Duration = Duration::from_micros(16_667);
 const LARGEST_COMMAND: usize = 4_096;
@@ -33,16 +36,30 @@ pub struct Settings {
     pub viewers: usize,
 }
 
+enum Source {
+    File(Settings),
+    Live(Arc<Live>),
+}
+
 struct Shared {
-    settings: Settings,
+    source: Source,
     free: Arc<Semaphore>,
 }
 
 type Incoming = Result<Command, Rejected>;
 
 pub async fn serve(listener: TcpListener, settings: Settings) -> io::Result<()> {
-    let free = Arc::new(Semaphore::new(settings.viewers));
-    let shared = Arc::new(Shared { settings, free });
+    let viewers = settings.viewers;
+    route(listener, Source::File(settings), viewers).await
+}
+
+pub async fn serve_live(listener: TcpListener, live: Arc<Live>, viewers: usize) -> io::Result<()> {
+    route(listener, Source::Live(live), viewers).await
+}
+
+async fn route(listener: TcpListener, source: Source, viewers: usize) -> io::Result<()> {
+    let free = Arc::new(Semaphore::new(viewers));
+    let shared = Arc::new(Shared { source, free });
     let router = Router::new().route("/ws", get(upgrade)).with_state(shared);
     axum::serve(listener, router).await
 }
@@ -75,9 +92,12 @@ async fn upgrade(
     socket
         .max_message_size(LARGEST_COMMAND)
         .on_upgrade(move |socket| async move {
-            match shared.free.clone().try_acquire_owned() {
-                Ok(place) => watch(socket, &shared.settings, place).await,
-                Err(_) => turn_away(socket).await,
+            let Ok(place) = shared.free.clone().try_acquire_owned() else {
+                return turn_away(socket).await;
+            };
+            match &shared.source {
+                Source::File(settings) => watch(socket, settings, place).await,
+                Source::Live(live) => watch_live(socket, live, place).await,
             }
         })
 }
@@ -116,14 +136,54 @@ async fn watch(mut socket: WebSocket, settings: &Settings, place: OwnedSemaphore
                 }
             }
             received = socket.recv() => {
-                let command = match received {
-                    Some(Ok(Message::Text(text))) => parse_command(&text),
-                    Some(Ok(Message::Binary(_))) => Err(Rejected("send text, not binary")),
-                    Some(Ok(Message::Ping(_) | Message::Pong(_))) => continue,
-                    Some(Ok(Message::Close(_)) | Err(_)) | None => break,
-                };
-                if !pass_on(&commands, command) {
-                    break;
+                match heard(received) {
+                    Heard::Command(command) => {
+                        if !pass_on(&commands, command) {
+                            break;
+                        }
+                    }
+                    Heard::Nothing => {}
+                    Heard::Gone => break,
+                }
+            }
+        }
+    }
+}
+
+enum Heard {
+    Command(Incoming),
+    Nothing,
+    Gone,
+}
+
+fn heard(received: Option<Result<Message, axum::Error>>) -> Heard {
+    match received {
+        Some(Ok(Message::Text(text))) => Heard::Command(parse_command(&text)),
+        Some(Ok(Message::Binary(_))) => Heard::Command(Err(Rejected("send text, not binary"))),
+        Some(Ok(Message::Ping(_) | Message::Pong(_))) => Heard::Nothing,
+        Some(Ok(Message::Close(_)) | Err(_)) | None => Heard::Gone,
+    }
+}
+
+async fn watch_live(mut socket: WebSocket, live: &Live, _place: OwnedSemaphorePermit) {
+    let mut watcher = Watcher::default();
+    let mut pace = tokio::time::interval(TICK);
+    pace.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    loop {
+        tokio::select! {
+            _ = pace.tick() => {
+                for message in live.messages(&mut watcher) {
+                    let text = Message::Text(encode(&message).into());
+                    if socket.send(text).await.is_err() {
+                        return;
+                    }
+                }
+            }
+            received = socket.recv() => {
+                match heard(received) {
+                    Heard::Command(command) => live.handle(&mut watcher, command),
+                    Heard::Nothing => {}
+                    Heard::Gone => return,
                 }
             }
         }

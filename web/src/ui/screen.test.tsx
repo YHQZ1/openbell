@@ -25,7 +25,7 @@ function render(changes: Partial<MarketState> = {}, kind: MarketSource['kind'] =
   const nothing = () => undefined;
   const source: MarketSource = {
     kind,
-    day: { start: 3 * 3_600_000, end: 20 * 3_600_000 },
+    day: kind === 'live' ? undefined : { start: 3 * 3_600_000, end: 20 * 3_600_000 },
     read: () => state,
     subscribe: () => nothing,
     select: nothing,
@@ -111,5 +111,62 @@ describe('the screen on simulated data', () => {
     expect(text).not.toContain('Live');
     expect(text).not.toContain('hidden order');
     expect(button('Restart')).toBeUndefined();
+  });
+});
+
+describe('the screen on our own exchange', () => {
+  const live = (changes: Partial<MarketState> = {}) =>
+    render({ exchange: 'live', speed: 1, date: '2027-01-02', ...changes }, 'live');
+
+  it('says it is the live Openbell exchange, in UTC', () => {
+    const { text, markup } = live();
+    expect(text).toContain('Openbell exchange');
+    expect(text).toContain('Live');
+    expect(text).toContain('UTC');
+    expect(text).toContain('invented stock');
+    expect(text).not.toContain('Nasdaq');
+    expect(text).not.toContain('Simulated');
+    expect(text).not.toContain('New York');
+    expect(text).not.toContain('hidden order');
+    expect(markup).not.toContain('class="stale"');
+  });
+
+  it('has no pause, restart, speeds or timeline', () => {
+    const { button, markup, text } = live();
+    for (const label of ['❚❚ Pause', '▶ Play', 'Restart', '1×', '10×', '100×']) {
+      expect(button(label), label).toBeUndefined();
+    }
+    expect(markup).not.toContain('progressbar');
+    expect(text).toContain('nothing to pause or replay');
+  });
+
+  it('shows clearly that the exchange is lost, and that it is back', () => {
+    const lost = live({ exchange: 'lost' });
+    expect(lost.text).toContain('Exchange lost');
+    expect(lost.text).toContain('Lost the connection to the exchange');
+    expect(lost.markup).toContain('connection disconnected');
+    expect(lost.markup).toContain('class="stale"');
+
+    const back = live({ exchange: 'back' });
+    expect(back.text).toContain('The exchange is back');
+    expect(back.markup).not.toContain('class="stale"');
+  });
+
+  it('says why the feed stopped', () => {
+    const page = live({
+      exchange: 'broken',
+      problem: 'its log was deleted or replaced',
+      instruments: [],
+      symbol: undefined,
+      time: undefined,
+    });
+    expect(page.text).toContain('Feed stopped');
+    expect(page.text).toContain('its log was deleted or replaced');
+    expect(page.markup).not.toContain('<dialog');
+  });
+
+  it('asks for a stock with its own words', () => {
+    const { text } = live({ symbol: undefined });
+    expect(text).toContain('Invented stocks, traded by bots.');
   });
 });

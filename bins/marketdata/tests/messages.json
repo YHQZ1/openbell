@@ -53,5 +53,7 @@
     "trades": [],
     "samples": []
   },
-  { "v": 1, "type": "error", "code": "unknown-symbol", "message": "no stock has that symbol" }
+  { "v": 1, "type": "error", "code": "unknown-symbol", "message": "no stock has that symbol" },
+  { "v": 1, "type": "feed", "state": "catching-up", "date": "2027-01-01", "reason": null },
+  { "v": 1, "type": "feed", "state": "broken", "date": null, "reason": "the log was replaced" }
 ]
