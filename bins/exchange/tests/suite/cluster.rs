@@ -1,7 +1,10 @@
 use std::collections::BTreeSet;
+use std::fs;
 use std::io::{self, Write};
-use std::net::{SocketAddr, TcpListener};
+use std::net::SocketAddr;
+use std::path::Path;
 use std::process::Command as Process;
+use std::sync::atomic::{AtomicU16, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -10,8 +13,8 @@ use openbell_protocol::ouch::{Inbound, Outbound, TimeInForce};
 use openbell_protocol::soup::{ClientPacket, ServerPacket};
 
 use crate::common::{
-    BINARY, Client, Exchange, Home, PATIENCE, USERS, connect, decode_replies, encode, enter,
-    is_closed, read_packet,
+    BINARY, Client, Exchange, Home, PATIENCE, USERS, config_text, connect, decode_replies, encode,
+    enter, is_closed, read_packet,
 };
 
 const NOON: &str = "20270104T120000";
@@ -25,14 +28,15 @@ pub(crate) struct Machines {
     pub(crate) now: String,
 }
 
-fn free_addresses() -> String {
-    let held: Vec<TcpListener> = (0..3)
-        .map(|_| TcpListener::bind("127.0.0.1:0").unwrap())
-        .collect();
-    held.iter()
-        .map(|listener| listener.local_addr().unwrap().to_string())
-        .collect::<Vec<_>>()
-        .join(",")
+fn own_addresses() -> String {
+    static NEXT: AtomicU16 = AtomicU16::new(0);
+    let first = 20_000 + (std::process::id() % 280) as u16 * 100;
+    let port = first + NEXT.fetch_add(3, Ordering::SeqCst);
+    format!(
+        "127.0.0.1:{port},127.0.0.1:{},127.0.0.1:{}",
+        port + 1,
+        port + 2
+    )
 }
 
 impl Machines {
@@ -40,7 +44,7 @@ impl Machines {
         Self {
             running: [None, None, None],
             homes: [Home::new(), Home::new(), Home::new()],
-            addresses: free_addresses(),
+            addresses: own_addresses(),
             now: NOON.to_owned(),
         }
     }
@@ -381,5 +385,279 @@ fn a_frozen_leader_confirms_nothing_when_it_wakes_and_gives_up_the_lead() {
     assert_eq!(confirmed_since, 0);
     assert_ne!(new, old);
     orders.finish(&machines, &others);
+    machines.agree(&[0, 1, 2]);
+}
+
+fn trade_without(machines: &mut Machines, harmed: usize, harm: impl FnOnce(&Machines)) {
+    let (leader, client) = machines.leader();
+    let mut orders = Orders::default();
+    orders.trade(&client, 20);
+    machines.agree(&[0, 1, 2]);
+    wait_for_file(&machines.homes[harmed].log());
+    assert_ne!(leader, harmed);
+    machines.kill(harmed);
+    harm(machines);
+    orders.trade(&client, 20);
+    machines.start(harmed);
+    orders.trade(&client, 20);
+    machines.agree(&[0, 1, 2]);
+    became_sure(machines, harmed);
+    machines.kill(leader);
+    let others = machines.followers(leader);
+    orders.finish(machines, &others);
+}
+
+fn wait_for_file(path: &Path) {
+    let started = Instant::now();
+    while !path.exists() {
+        assert!(
+            started.elapsed() < PATIENCE,
+            "{} was not made",
+            path.display()
+        );
+        thread::sleep(A_WHILE);
+    }
+}
+
+fn a_follower(machines: &Machines) -> usize {
+    let (leader, _) = machines.leader();
+    machines.followers(leader)[0]
+}
+
+fn became_sure(machines: &Machines, index: usize) {
+    let path = machines.homes[index].logs().join("ballot");
+    let started = Instant::now();
+    while fs::read(&path)
+        .ok()
+        .and_then(|ballot| ballot.get(19).copied())
+        != Some(0)
+    {
+        assert!(started.elapsed() < PATIENCE, "it stayed unsure");
+        thread::sleep(A_WHILE);
+    }
+}
+
+#[test]
+fn a_follower_whose_folder_is_lost_is_filled_again_and_counts_again() {
+    let mut machines = Machines::started();
+    let harmed = a_follower(&machines);
+    trade_without(&mut machines, harmed, |machines| {
+        let logs = machines.homes[harmed].logs();
+        fs::remove_dir_all(&logs).unwrap();
+        fs::create_dir(&logs).unwrap();
+    });
+}
+
+#[test]
+fn a_follower_whose_log_lost_its_end_counts_again_once_caught_up() {
+    let mut machines = Machines::started();
+    let harmed = a_follower(&machines);
+    trade_without(&mut machines, harmed, |machines| {
+        let path = machines.homes[harmed].log();
+        let length = fs::metadata(&path).unwrap().len();
+        let file = fs::OpenOptions::new().write(true).open(path).unwrap();
+        file.set_len(length - 3).unwrap();
+    });
+}
+
+#[test]
+fn a_follower_that_lost_its_ballot_counts_again() {
+    let mut machines = Machines::started();
+    let harmed = a_follower(&machines);
+    trade_without(&mut machines, harmed, |machines| {
+        fs::remove_file(machines.homes[harmed].logs().join("ballot")).unwrap();
+    });
+}
+
+fn newest_day(machines: &Machines, index: usize) -> u32 {
+    machines
+        .machine(index)
+        .states()
+        .keys()
+        .last()
+        .map_or(0, |&(day, _)| day)
+}
+
+fn trade_into_the_new_day(machines: &Machines) -> Orders {
+    let started = Instant::now();
+    loop {
+        let (_, client) = machines.leader();
+        if client.session == b"OB20270105" {
+            let mut orders = Orders::default();
+            orders.trade(&client, 20);
+            return orders;
+        }
+        assert!(started.elapsed() < PATIENCE, "midnight did not come");
+        thread::sleep(A_WHILE);
+    }
+}
+
+#[test]
+fn at_midnight_all_three_start_the_new_day_with_the_same_books() {
+    let mut machines = Machines::new();
+    machines.now = "20270104T235958".to_owned();
+    for index in 0..3 {
+        machines.start(index);
+    }
+    let (leader, client) = machines.leader();
+    assert_eq!(client.session, b"OB20270104");
+    let mut before = Orders::default();
+    before.trade(&client, 20);
+
+    let mut orders = trade_into_the_new_day(&machines);
+
+    orders.finish(&machines, &[0, 1, 2]);
+    machines.agree(&[0, 1, 2]);
+    for index in 0..3 {
+        assert_eq!(newest_day(&machines, index), 2027_01_05, "{index}");
+    }
+    machines.kill(leader);
+    machines.now = "20270105T000100".to_owned();
+    machines.start(leader);
+    machines.agree(&[0, 1, 2]);
+}
+
+#[test]
+fn a_leader_that_dies_around_midnight_leaves_one_new_day() {
+    for delay in [1_200, 1_900, 2_000, 2_010, 2_030, 2_100] {
+        let mut machines = Machines::new();
+        machines.now = "20270104T235958".to_owned();
+        let began = Instant::now();
+        for index in 0..3 {
+            machines.start(index);
+        }
+        let (leader, client) = machines.leader();
+        let mut before = Orders::default();
+        before.trade(&client, 5);
+        thread::sleep(Duration::from_millis(delay).saturating_sub(began.elapsed()));
+
+        machines.kill(leader);
+        let others = machines.followers(leader);
+        let started = Instant::now();
+        let (_, client) = loop {
+            let (next, client) = machines.leader_among(&others);
+            if client.session == b"OB20270105" {
+                break (next, client);
+            }
+            assert!(started.elapsed() < PATIENCE, "midnight did not come");
+            thread::sleep(A_WHILE);
+        };
+        let mut orders = Orders::default();
+        orders.trade(&client, 10);
+        orders.finish(&machines, &others);
+        machines.now = "20270105T000100".to_owned();
+        machines.start(leader);
+
+        orders.trade(&machines.leader().1, 0);
+        machines.agree(&[0, 1, 2]);
+    }
+}
+
+#[test]
+fn a_follower_days_behind_catches_up_from_the_older_files() {
+    let mut machines = Machines::started();
+    let (leader, client) = machines.leader();
+    let [behind, other] = machines.followers(leader);
+    let mut orders = Orders::default();
+    orders.trade(&client, 20);
+    machines.agree(&[0, 1, 2]);
+    machines.kill(behind);
+
+    for day in ["20270105T120000", "20270106T120000"] {
+        machines.kill(leader);
+        machines.kill(other);
+        machines.now = day.to_owned();
+        machines.start(leader);
+        machines.start(other);
+        let (_, client) = machines.leader_among(&[leader, other]);
+        let mut orders = Orders::default();
+        let session = format!("OB{}", &day[..8]);
+        let started = Instant::now();
+        let client = if client.session == session.as_bytes() {
+            client
+        } else {
+            drop(client);
+            loop {
+                assert!(started.elapsed() < PATIENCE, "the day did not change");
+                let (_, client) = machines.leader_among(&[leader, other]);
+                if client.session == session.as_bytes() {
+                    break client;
+                }
+                thread::sleep(A_WHILE);
+            }
+        };
+        orders.trade(&client, 20);
+    }
+    machines.start(behind);
+
+    machines.agree(&[0, 1, 2]);
+    assert_eq!(newest_day(&machines, behind), 2027_01_06);
+    for day in ["19700101", "20270104", "20270105", "20270106"] {
+        wait_for_file(&machines.homes[behind].logs().join(format!("{day}.log")));
+    }
+}
+
+#[test]
+fn a_machine_with_another_setup_is_refused_and_says_why() {
+    let mut machines = Machines::started();
+    let (_, client) = machines.leader();
+    let mut orders = Orders::default();
+    orders.trade(&client, 10);
+    machines.agree(&[0, 1, 2]);
+    machines.kill(2);
+    let config = config_text("").replace("\"dollars\":1000000", "\"dollars\":7");
+    fs::write(machines.homes[2].config(), config).unwrap();
+    fs::remove_dir_all(machines.homes[2].logs()).unwrap();
+    fs::create_dir(machines.homes[2].logs()).unwrap();
+
+    machines.start(2);
+
+    machines.machine(2).says("refusing");
+    let (_, client) = machines.leader_among(&[0, 1]);
+    let mut orders = Orders {
+        asked: 10,
+        ..Orders::default()
+    };
+    orders.trade(&client, 10);
+    assert!(machines.refuses_clients(2));
+    assert!(machines.machine(2).states().is_empty());
+}
+
+#[test]
+fn a_folder_of_one_machine_of_three_is_not_run_alone() {
+    let mut machines = Machines::started();
+    machines.leader();
+    machines.kill(0);
+
+    let output = Process::new(BINARY)
+        .args(machines.homes[0].arguments())
+        .output()
+        .unwrap();
+
+    assert!(!output.status.success());
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert!(said.contains("one of three machines"), "{said}");
+}
+
+#[test]
+fn a_folder_from_one_machine_copied_to_three_carries_on() {
+    let mut machines = Machines::new();
+    let alone = machines.homes[0].start();
+    let client = Client::join(alone.orders, USERS[0], 1);
+    let mut orders = Orders::default();
+    orders.trade(&client, 30);
+    drop(client);
+    drop(alone);
+    for index in 1..3 {
+        fs::copy(machines.homes[0].log(), machines.homes[index].log()).unwrap();
+    }
+
+    for index in 0..3 {
+        machines.start(index);
+    }
+
+    orders.finish(&machines, &[0, 1, 2]);
+    let (_, client) = machines.leader();
+    orders.trade(&client, 10);
     machines.agree(&[0, 1, 2]);
 }
