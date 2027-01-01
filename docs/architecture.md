@@ -91,7 +91,7 @@ deploy/  docs/
 | Stage | You can show | Done when |
 |---|---|---|
 | 1. Replay | A real Nasdaq day playing in a live terminal | The book rebuilds with no errors ([spec](stage-1-replay.md)) |
-| 2. Exchange | Bots trading with each other | Replaying the log gives an identical state |
+| 2. Exchange | Bots trading with each other | Replaying the log gives an identical state ([draft](stage-2-exchange.md)) |
 | 3. Unkillable | Kill the leader at full load | Thousands of simulated crashes, no lost or repeated trade |
 | 4. Fast and big | Published latency numbers | Anyone can rerun the benchmark on Linux |
 | 5. Full venue | Auctions, surveillance, ledger, control room | The ledger balances after every chaos run |

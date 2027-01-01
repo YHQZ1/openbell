@@ -4,7 +4,7 @@ Last updated: 1 January 2027
 
 **Now:** stage 1 of 5, [replay a real Nasdaq day](stage-1-replay.md).
 
-**Next:** a full-day run once the data has downloaded, and the design of stage 2.
+**Next:** a full-day run once the data has downloaded. The [stage 2 design](stage-2-exchange.md) is written and waits for the owner to read it. Nothing in stage 2 is built before that.
 
 ## Stage 1
 

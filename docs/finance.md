@@ -20,6 +20,10 @@ Terms are added as we build the part that needs them.
 
 **Market order.** "Fill me now, at whatever price is available."
 
+**Day order.** Waits until the market closes, unless it trades or is cancelled first.
+
+**Immediate or cancel (IOC).** Trades what it can at once. The rest is cancelled and never waits.
+
 **Round lot.** The standard trading unit for a stock, often 100 shares.
 
 **Hidden order.** An order that is not shown to the public. We see its trades but never see it waiting. The Nasdaq feed also does not say whether the buyer or the seller was the one waiting.
@@ -73,6 +77,14 @@ While an exchange is matching orders, its own book should show neither, because 
 **Last price.** The price of the most recent trade. Before a stock has traded that day, there is none.
 
 **Previous close.** The price a stock ended the last trading day at. Daily change is measured from it. A recording of one day does not contain it.
+
+**Setting money aside.** When you place an order to buy, the most it can cost is locked, so you cannot spend the same money twice. Whatever is not needed is freed when the order trades or is cancelled. Selling locks shares in the same way.
+
+**Settlement.** The moment the money and the shares really change hands. For US stocks it is one business day after the trade.
+
+**Self-trade.** Your buy order meets your own sell order. Exchanges offer ways to prevent it, because it makes a stock look busier than it is.
+
+**Short selling.** Selling borrowed shares, hoping to buy them back for less.
 
 **Most orders never trade.** In the first 386,783 messages of one real day there were 70,132 new orders, 60,048 deletions and only 186 trades against visible orders. That was before normal trading hours, but it shows where the work is: adding and removing orders.
 
