@@ -95,7 +95,7 @@ pub enum RejectReason {
 }
 
 impl RejectReason {
-    const fn code(self) -> u16 {
+    pub const fn code(self) -> u16 {
         match self {
             Self::DestinationClosed => 0x0002,
             Self::InvalidDisplay => 0x0003,
@@ -108,7 +108,7 @@ impl RejectReason {
         }
     }
 
-    const fn from_code(code: u16) -> Option<Self> {
+    pub const fn from_code(code: u16) -> Option<Self> {
         match code {
             0x0002 => Some(Self::DestinationClosed),
             0x0003 => Some(Self::InvalidDisplay),

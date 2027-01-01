@@ -1,0 +1,286 @@
+use std::fs::File;
+use std::io::{self, Write};
+use std::net::{Ipv4Addr, TcpListener};
+use std::path::Path;
+use std::process::{Command as Process, Stdio};
+use std::sync::mpsc::channel;
+use std::sync::{Arc, Condvar, Mutex};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use openbell_exchange::{Clock, Config, Error, Options, Server};
+use openbell_protocol::itch::Side;
+use openbell_protocol::ouch::{Outbound, TimeInForce};
+use openbell_protocol::soup::ClientPacket;
+use openbell_sequencer::{Disk, DiskFile, OsDisk};
+
+use crate::common::{
+    BINARY, Client, Exchange, FEED, Home, PATIENCE, USERS, decode_replies, encode, enter,
+    is_closed, rebuild,
+};
+
+#[derive(Clone, Copy, Default, PartialEq)]
+enum Syncs {
+    #[default]
+    Work,
+    Wait,
+    Fail,
+}
+
+#[derive(Clone, Default)]
+struct Switch(Arc<(Mutex<Syncs>, Condvar)>);
+
+impl Switch {
+    fn set(&self, syncs: Syncs) {
+        *self.0.0.lock().unwrap() = syncs;
+        self.0.1.notify_all();
+    }
+}
+
+struct SwitchedFile {
+    file: File,
+    switch: Switch,
+}
+
+impl Disk for Switch {
+    type File = SwitchedFile;
+
+    fn open(&self, path: &Path) -> io::Result<SwitchedFile> {
+        Ok(SwitchedFile {
+            file: OsDisk.open(path)?,
+            switch: self.clone(),
+        })
+    }
+
+    fn open_or_create(&self, path: &Path) -> io::Result<SwitchedFile> {
+        Ok(SwitchedFile {
+            file: OsDisk.open_or_create(path)?,
+            switch: self.clone(),
+        })
+    }
+
+    fn exists(&self, path: &Path) -> io::Result<bool> {
+        OsDisk.exists(path)
+    }
+
+    fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
+        OsDisk.rename(from, to)
+    }
+
+    fn sync_directory(&self, path: &Path) -> io::Result<()> {
+        OsDisk.sync_directory(path)
+    }
+}
+
+impl DiskFile for SwitchedFile {
+    fn try_lock(&self) -> io::Result<bool> {
+        DiskFile::try_lock(&self.file)
+    }
+
+    fn length(&self) -> io::Result<u64> {
+        DiskFile::length(&self.file)
+    }
+
+    fn read_at(&self, buffer: &mut [u8], offset: u64) -> io::Result<()> {
+        DiskFile::read_at(&self.file, buffer, offset)
+    }
+
+    fn write_at(&mut self, bytes: &[u8], offset: u64) -> io::Result<()> {
+        DiskFile::write_at(&mut self.file, bytes, offset)
+    }
+
+    fn truncate(&mut self, length: u64) -> io::Result<()> {
+        DiskFile::truncate(&mut self.file, length)
+    }
+
+    fn sync(&mut self) -> io::Result<()> {
+        let (syncs, changed) = &*self.switch.0;
+        let syncs = changed
+            .wait_while(syncs.lock().unwrap(), |syncs| *syncs == Syncs::Wait)
+            .unwrap();
+        if *syncs == Syncs::Fail {
+            return Err(io::Error::other("the disk is broken"));
+        }
+        DiskFile::sync(&mut self.file)
+    }
+}
+
+fn serve(home: &Home, log: &Path, switch: &Switch, clock: Clock) -> Server {
+    let options = Options {
+        log: log.to_owned(),
+        day: home.day,
+        orders: TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap(),
+        feed: TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap(),
+        clock,
+        trace: None,
+    };
+    Server::start(switch, Config::load(&home.config()).unwrap(), options).unwrap()
+}
+
+fn buy(user_ref: u32) -> openbell_protocol::ouch::Inbound {
+    enter(user_ref, Side::Buy, 1, "AAPL", 2_000_000, TimeInForce::Day)
+}
+
+#[test]
+fn nothing_is_sent_until_the_input_is_saved() {
+    let home = Home::new();
+    let switch = Switch::default();
+    let server = serve(&home, &home.log(), &switch, Box::new(|| 7));
+    let asha = Client::join(server.orders, USERS[0], 1);
+    let feed = Client::join(server.feed, FEED, 1);
+    feed.messages(3);
+
+    switch.set(Syncs::Wait);
+    asha.send(&buy(1));
+    asha.hears_nothing_for(Duration::from_millis(1_500));
+    feed.hears_nothing_for(Duration::from_millis(100));
+    let late = Client::join(server.orders, USERS[0], 1);
+    late.hears_nothing_for(Duration::from_millis(100));
+
+    switch.set(Syncs::Work);
+    assert_eq!(asha.messages(1), late.messages(1));
+    assert_eq!(feed.messages(1).len(), 1);
+}
+
+#[test]
+fn after_a_failed_sync_nothing_more_is_confirmed() {
+    let home = Home::new();
+    let switch = Switch::default();
+    let server = serve(&home, &home.log(), &switch, Box::new(|| 7));
+    let asha = Client::join(server.orders, USERS[0], 1);
+    let feed = Client::join(server.feed, FEED, 1);
+    feed.messages(3);
+    asha.send(&buy(1));
+    asha.replies(1);
+    feed.messages(1);
+
+    switch.set(Syncs::Fail);
+    let failed = Instant::now();
+    asha.send(&buy(2));
+    for client in [&asha, &feed] {
+        let next = client.next_message();
+        assert!(next.is_err(), "{next:?}");
+        assert!(is_closed(&client.socket));
+    }
+    assert!(
+        failed.elapsed() < Duration::from_secs(5),
+        "closed at once, not for being idle"
+    );
+    let (ended, error) = channel();
+    thread::spawn(move || ended.send(server.wait()));
+    let error = error.recv_timeout(PATIENCE).expect("the exchange stops");
+    assert!(
+        matches!(error, Error::Log(openbell_sequencer::Error::Io(_))),
+        "{error}"
+    );
+    assert!(error.to_string().contains("the disk is broken"), "{error}");
+}
+
+#[test]
+fn a_burst_larger_than_the_queue_loses_nothing() {
+    const ORDERS: u32 = 3_000;
+    let home = Home::new();
+    let switch = Switch::default();
+    let server = serve(&home, &home.log(), &switch, Box::new(|| 7));
+    let asha = Client::join(server.orders, USERS[0], 1);
+
+    switch.set(Syncs::Wait);
+    let sending = asha.socket.try_clone().unwrap();
+    let sender = thread::spawn(move || {
+        for user_ref in 1..=ORDERS {
+            let mut message = Vec::new();
+            buy(user_ref).encode(&mut message);
+            let packet = encode(&ClientPacket::UnsequencedData(&message));
+            (&sending).write_all(&packet).unwrap();
+        }
+    });
+    thread::sleep(Duration::from_millis(500));
+    switch.set(Syncs::Work);
+    sender.join().unwrap();
+
+    let heard = asha.messages(ORDERS as usize);
+    for (reply, expected) in decode_replies(&heard).iter().zip(1..) {
+        assert!(
+            matches!(reply, Outbound::Accepted { order, .. } if order.user_ref == expected),
+            "{expected}: {reply:?}"
+        );
+    }
+    let again = Client::join(server.orders, USERS[0], 1);
+    assert_eq!(again.messages(ORDERS as usize), heard);
+}
+
+#[test]
+fn replay_uses_the_time_in_the_log_even_if_the_clock_went_back() {
+    let home = Home::new();
+    let mut time = 1_000_000;
+    let backwards = Box::new(move || {
+        time -= 1_000;
+        time
+    });
+    let switch = Switch::default();
+    let server = serve(&home, &home.log(), &switch, backwards);
+    let asha = Client::join(server.orders, USERS[0], 1);
+    let feed = Client::join(server.feed, FEED, 1);
+    asha.send(&buy(1));
+    let first = asha.messages(1);
+    asha.send(&buy(2));
+    let second = asha.messages(1);
+    let published = feed.messages(5);
+
+    let times: Vec<u64> = decode_replies(&[first.clone(), second.clone()].concat())
+        .iter()
+        .map(|reply| match reply {
+            Outbound::Accepted { timestamp, .. } => *timestamp,
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    assert_eq!(times, [999_000, 999_000]);
+
+    let copy = home.folder.path().join("copy.log");
+    std::fs::copy(home.log(), &copy).unwrap();
+    let again = serve(&home, &copy, &Switch::default(), Box::new(|| 0));
+    let asha = Client::join(again.orders, USERS[0], 1);
+    assert_eq!(asha.messages(2), [first, second].concat());
+    let feed = Client::join(again.feed, FEED, 1);
+    assert_eq!(feed.messages(5), published);
+    let closed = home.folder.path().join("closed.log");
+    std::fs::copy(home.log(), &closed).unwrap();
+    let times = rebuild(&closed, home.day).times;
+    assert!(times.iter().all(|&time| time == 999_000), "{times:?}");
+}
+
+#[test]
+fn a_write_the_disk_refuses_stops_the_program() {
+    let home = Home::new();
+    let mut limited = Process::new("sh");
+    limited
+        .args(["-c", r#"trap "" XFSZ; ulimit -f 4; exec "$0" "$@""#, BINARY])
+        .args(home.arguments())
+        .env("LLVM_PROFILE_FILE", "/dev/null")
+        .stderr(Stdio::piped());
+    let mut exchange = Exchange::spawn(limited).ready();
+    let asha = Client::join(exchange.orders, USERS[0], 1);
+    let mut heard = Vec::new();
+    for user_ref in 1..1_000 {
+        asha.send(&buy(user_ref));
+        match asha.next_message() {
+            Ok(reply) => heard.push(reply),
+            Err(_) => break,
+        }
+    }
+    assert!((1..999).contains(&heard.len()), "{}", heard.len());
+
+    let status = exchange.exit_status();
+    assert_eq!(status.code(), Some(1));
+    let mut error = String::new();
+    io::Read::read_to_string(&mut exchange.process.stderr.take().unwrap(), &mut error).unwrap();
+    assert!(
+        error.contains("nothing more will be confirmed") && error.contains("disk error"),
+        "{error}"
+    );
+
+    let exchange = home.start();
+    let asha = Client::join(exchange.orders, USERS[0], 1);
+    assert_eq!(asha.messages(heard.len()), heard);
+    asha.hears_nothing_for(Duration::from_millis(200));
+}
