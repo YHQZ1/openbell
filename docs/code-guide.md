@@ -1,6 +1,6 @@
 # Code guide
 
-The code has no comments, so this guide explains how to read it. Start with `frame.rs`, then `itch.rs`, then `main.rs`.
+The code has no comments, so this guide explains how to read it. Start with `frame.rs`, then `itch.rs`, then `main.rs`. The order book in `crates/book` stands alone and can be read at any point after `itch.rs`.
 
 ## How the pieces connect
 
@@ -12,7 +12,11 @@ bins/replay/src/main.rs       opens the file, loops, prints the report
 crates/protocol/src/
         frame.rs              cuts the file into messages
         itch.rs               turns each message into a Rust type
+        ^ uses Price and Side
+crates/book/src/lib.rs        the order book for one stock
 ```
+
+The replay tool does not use the book yet.
 
 ## frame.rs: cutting the file into messages
 
@@ -68,6 +72,46 @@ Step 2 is why step 3 is safe: once the length is right, every position is in ran
 | `HiddenTrade` | Does not change the visible book |
 | `Other` | A valid type that we count but do not decode yet |
 
+## The order book
+
+`crates/book/src/lib.rs` holds the waiting orders of one stock. It records what the feed says and does not match orders itself. The reasons for its shape are in the [design](stage-1-replay.md#order-book-design-first-version).
+
+**Three structures work together:**
+
+```
+bids / asks     price  -> Queue { first, last, shares }
+slots           position -> Slot { order, prev, next }
+positions       order number -> position
+```
+
+Say three orders wait at $200.00, in positions 0, 4 and 2:
+
+```
+Queue   first = 0, last = 2
+slots   0: next 4     4: prev 0, next 2     2: prev 4
+```
+
+To delete the middle one, look up its position, then point 0 and 2 at each other. Nothing is searched or moved, however long the line is.
+
+**Why positions instead of references.** In a linked list, each order is pointed to from both sides. Rust allows only one owner, so a list of references fights the compiler. Here the `Vec` owns every order and a link is just a `usize`. The price is that the compiler cannot spot a wrong link, which is why the random test matters. A wrong link can also form a loop, so that test stops reading after one more order than can exist, and fails instead of running forever.
+
+**What each action does:**
+
+| Action | Feed messages | Effect |
+|---|---|---|
+| `add` | `A`, `F` | Joins the back of the queue at its price |
+| `reduce` | `E`, `C`, `X` | Takes shares away and keeps the place in line. At zero, it deletes the order |
+| `delete` | `D` | Unlinks the order. If it was the last one at its price, the price goes too |
+| `replace` | `U` | Deletes the old order and adds the new one at the back |
+
+**Every check comes before the first change.** That is how a refused action leaves the book untouched.
+
+**`slots` and `free`.** A deleted order's position goes on the `free` list, and the next `add` takes it. The `Vec` grows only to the largest number of orders waiting at once. An old order stays in its freed slot until it is overwritten, but nothing points to it.
+
+**Reading the book.** `depth` gives one line per price and `orders` gives every order, both best first. They return iterators, so nothing is copied until you ask for it. Bids run from the highest price down and asks from the lowest up. Those are two different iterator types, and `Box<dyn Iterator>` lets one function return either. It costs one small allocation per call.
+
+**The two `expect` calls that guard totals, and the one in `queue_mut`,** can fail only if the book itself has a bug. Stopping is better than carrying on with a wrong book.
+
 ## main.rs: the replay tool
 
 The input passes through layers, each wrapping the one before: file, buffer, decompressor, buffer, `FrameReader`.
@@ -80,6 +124,9 @@ It counts bad messages and carries on, then exits with an error at the end. One 
 |---|---|
 | `frame.rs`, at the bottom | Clean endings and cut-off files |
 | `crates/protocol/tests/itch.rs` | Each decoded type against bytes built from the spec, plus random input |
+| `lib.rs` in `crates/book`, at the bottom | Freed positions are reused |
+| `crates/book/tests/book.rs` | Each book action, each refusal, and the old bugs from [lessons](lessons-from-v1.md) |
+| `crates/book/tests/matches_slow_book.rs` | Random actions give the same result as a slow book that keeps a plain list |
 | `bins/replay/tests/replay.rs` | The real program, run on small files it creates |
 
 `proptest!` runs a test many times with random input. If one fails, it searches for the smallest input that still fails and prints that.

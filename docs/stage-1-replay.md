@@ -35,7 +35,7 @@ In the sample file, each message starts with a 2-byte length. I decoded the star
 
 ### Order book design, first version
 
-**Status:** proposed, not built. Each stock has its own book.
+**Status:** built in `crates/book`, January 2027. The [code guide](code-guide.md#the-order-book) walks through it. Each stock has its own book.
 
 | Piece | Rust type | Why |
 |---|---|---|
@@ -49,6 +49,8 @@ The `Vec` owns every order and the links are plain numbers, which avoids shared 
 
 - A replaced order gets its new number and goes to the back of the queue at its new price. It keeps its side and stock.
 - An order at zero shares is removed, and so is a price with no orders.
+- Executing and cancelling do the same thing to the book, so both use one action, `reduce`.
+- Adding, replacing or removing zero shares returns an error. It would mean the feed or our reading of it is wrong.
 - An unknown order, a repeated order number, or removing more shares than remain returns an error and leaves the book unchanged.
 - Nothing visible outside the book may depend on `HashMap` order.
 - Prices stay integers, in ten-thousandths of a dollar.

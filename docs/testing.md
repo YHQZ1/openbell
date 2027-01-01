@@ -35,11 +35,11 @@ A test is added together with the code it covers, never as an empty placeholder.
 
 | Kind | Question it answers | Where it lives | Now | Next |
 |---|---|---|---|---|
-| **Unit** | Does this small piece work? | Beside the code | Framing | Order book, stage 1 |
-| **Integration** | Does a crate or program work from the outside? | `tests/` in each crate | Parser, replay program | Every new crate |
-| **Property** | Does it hold for any input? | `tests/`, with `proptest` | Parser never panics | Book matches a simple, slow version, stage 1 |
+| **Unit** | Does this small piece work? | Beside the code | Framing, order book | Every new crate |
+| **Integration** | Does a crate or program work from the outside? | `tests/` in each crate | Parser, order book, replay program | Every new crate |
+| **Property** | Does it hold for any input? | `tests/`, with `proptest` | Parser never panics, book matches a simple, slow version | Every new crate |
 | **Fuzz** | Can hostile input break it? | `fuzz/` | None | Parsers, stage 1 |
-| **Regression** | Did an old bug return? | Beside the related tests | None | Every bug we fix, plus each bug in [lessons-from-v1](lessons-from-v1.md) |
+| **Regression** | Did an old bug return? | Beside the related tests | Price priority, cancelled orders, partial fills in the book | Every bug we fix, plus each remaining bug in [lessons-from-v1](lessons-from-v1.md) |
 | **Replay** | Same input, same result? | `tests/` | None | State hash, stage 1 |
 | **End-to-end** | Does an order travel through the whole system? | `tests/` at the root | None | Stage 2 |
 | **Load** | How does it behave under heavy traffic? | `bins/bots`, `benches/` | None | Book benchmark in stage 1, full load in stage 2 |
