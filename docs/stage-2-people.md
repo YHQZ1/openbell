@@ -1,6 +1,6 @@
 # Stage 2, second part: people
 
-**Status:** approved by the owner on 1 January 2027, with all four choices as recommended. Built. A real GitHub login has not been tried yet.
+**Status:** approved by the owner on 1 January 2027, with all four choices as recommended. Built. The owner logged in with the real GitHub on 2 January 2027.
 
 Bots already trade on [our exchange](stage-2-exchange.md), and anyone running it can watch. This part lets a person log in, trade with play money, and connect a bot of their own.
 
@@ -139,8 +139,8 @@ Other logins, email, a public leaderboard, real money, moving money between acco
 ## Done when
 
 - [ ] A person can log in, buy, sell, cancel and see a correct portfolio in a real browser.
-- [ ] Killing the web service or the exchange at random moments loses no confirmed click and repeats none.
-- [ ] Every portfolio matches the engine's own balances after random trading.
-- [ ] Nobody can see or touch another person's account.
-- [ ] Cash and shares are the same before and after midnight, and replaying both logs agrees.
-- [ ] A bot with a key trades, and stops when its key is switched off.
+- [x] Killing the web service or the exchange at random moments loses no confirmed click and repeats none.
+- [x] Every portfolio matches the engine's own balances after random trading.
+- [x] Nobody can see or touch another person's account.
+- [x] Cash and shares are the same before and after midnight, and replaying both logs agrees.
+- [x] A bot with a key trades, and stops when its key is switched off.

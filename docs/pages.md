@@ -36,7 +36,7 @@ The pages' server passes `/api`, with its WebSocket, and `/auth` on to the web s
 
 1. On github.com, click your picture, then **Settings**, then **Developer settings** at the bottom of the left column, then **OAuth Apps**.
 2. Click **New OAuth App** (**Register a new application** if it is your first).
-3. **Application name**: `Openbell (my machine)`. **Homepage URL**: `http://127.0.0.1:5173`. **Authorization callback URL**: `http://127.0.0.1:5173/auth/callback`.
+3. **Application name**: `Openbell (my machine)`. **Homepage URL**: `http://127.0.0.1:5173`. **Redirect URI** (older forms say **Authorization callback URL**): `http://127.0.0.1:5173/auth/callback`. Leave the other boxes as they are.
 4. Click **Register application**.
 5. Copy the **Client ID**.
 6. Click **Generate a new client secret** and copy it. GitHub shows it once.
@@ -47,6 +47,12 @@ With Postgres running:
 
 ```bash
 createdb openbell
+```
+
+If your Postgres came from the installer on postgresql.org, it has a `postgres` user with the password you chose, so use this instead:
+
+```bash
+createdb -h localhost -U postgres openbell
 ```
 
 ```bash
@@ -104,4 +110,4 @@ The key is shown once. It is kept only in the memory of the open page, is gone w
 
 ## Not checked
 
-A real GitHub login, Safari, Firefox, a real phone and a screen reader. An order still unanswered is forgotten if the page is reloaded: the portfolio then shows whether it happened. Screens narrower than 375 pixels squeeze the list of trades.
+Safari, Firefox, a real phone and a screen reader. An order still unanswered is forgotten if the page is reloaded: the portfolio then shows whether it happened. Screens narrower than 375 pixels squeeze the list of trades.
