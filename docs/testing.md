@@ -113,6 +113,8 @@ The CI job has two extra settings, `%c` in the file name and `runtime-counter-re
 
 The code that connects to a real browser (`main.tsx`, `browserSocket.ts`, `browserFrames.ts` and part of `Charts.tsx`) is not covered. It is checked by opening the terminal.
 
+The crash tests kill the exchange at random moments, which can leave one of its coverage files half written. The report skips such a file with a warning, and fails only if no file can be read.
+
 ## Fuzzing
 
 Fuzzing feeds a parser generated input and keeps the inputs that reach new code.

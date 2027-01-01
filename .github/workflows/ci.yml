@@ -47,6 +47,6 @@ jobs:
           {
             echo '## Rust coverage'
             echo '```'
-            cargo llvm-cov report --show-missing-lines
+            cargo llvm-cov report --failure-mode all --show-missing-lines
             echo '```'
           } | tee -a "$GITHUB_STEP_SUMMARY"
