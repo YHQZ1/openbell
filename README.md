@@ -101,6 +101,7 @@ crates/protocol/   wire formats, as a library
 crates/book/       order book for one stock, as a library
 bins/replay/       reads recorded market data
 scripts/check.sh   every quality check in one command
+fuzz/              generated input for the parsers
 docs/              design, plans and lessons
 data/              market data, never committed
 ```
