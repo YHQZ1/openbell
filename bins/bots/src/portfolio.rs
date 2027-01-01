@@ -294,7 +294,6 @@ impl Portfolio {
     }
 
     fn open(&mut self, order: OrderDetails, filled: u32) {
-        self.last_request = self.last_request.max(order.user_ref);
         self.orders.insert(
             order.user_ref,
             Order {

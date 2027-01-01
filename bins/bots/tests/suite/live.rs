@@ -168,6 +168,8 @@ fn bots_trade_with_each_other_on_the_real_exchange() {
         .portfolios
         .insert(account, openbell_bots::Portfolio::default());
     assert!(check(&market.log(), day, &heard).is_err());
+    heard.portfolios.remove(&account);
+    assert!(check(&market.log(), day, &heard).is_err());
     heard.portfolios.insert(account, true_portfolio);
 
     heard.sent.insert(account, 1);

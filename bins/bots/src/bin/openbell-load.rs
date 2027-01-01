@@ -31,7 +31,7 @@ fn parse_arguments(mut words: impl Iterator<Item = String>) -> Option<Arguments>
         exchange: std::env::current_exe()
             .ok()?
             .with_file_name("openbell-exchange"),
-        folder: std::env::temp_dir().join(format!("openbell-load-{}", std::process::id())),
+        folder: std::env::temp_dir(),
     };
     while let Some(word) = words.next() {
         let value = words.next()?;
@@ -82,11 +82,14 @@ fn main() -> ExitCode {
     );
     println!("|---|---|---|---|---|---|---|---|---|---|---|");
     let mut sound = true;
+    let folder = arguments
+        .folder
+        .join(format!("openbell-load-{}", std::process::id()));
     for &clients in &arguments.clients {
         for &rate in &arguments.rates {
             let settings = Settings {
                 exchange: arguments.exchange.clone(),
-                folder: arguments.folder.clone(),
+                folder: folder.clone(),
                 rate,
                 clients,
                 seconds: arguments.seconds,
@@ -110,8 +113,8 @@ fn main() -> ExitCode {
             }
         }
     }
-    if let Err(error) = std::fs::remove_dir_all(&arguments.folder) {
-        eprintln!("cannot remove {}: {error}", arguments.folder.display());
+    if let Err(error) = std::fs::remove_dir_all(&folder) {
+        eprintln!("cannot remove {}: {error}", folder.display());
     }
     if sound {
         println!("every check passed");

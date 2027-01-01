@@ -139,13 +139,17 @@ struct Fake {
     feed_never_sent: u64,
 }
 
-fn two_visits(fake: Fake) -> (Visit, Visit) {
+fn one_maker() -> Team {
     let plan: Plan = serde_json::from_str(
         r#"{"seed":1,"stocks":[{"symbol":"QUILLFOX","price_cents":4200}],
         "bots":[{"name":"mm1","role":"maker","dollars":1000000,"shares_of_each":10000}]}"#,
     )
     .unwrap();
-    let team = Team::new(&plan, &ExchangeConfig::for_plan(&plan).unwrap()).unwrap();
+    Team::new(&plan, &ExchangeConfig::for_plan(&plan).unwrap()).unwrap()
+}
+
+fn two_visits(fake: Fake) -> (Visit, Visit) {
+    let team = one_maker();
     let orders = TcpListener::bind("127.0.0.1:0").unwrap();
     let feed = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = |listener: &TcpListener| -> SocketAddr { listener.local_addr().unwrap() };
@@ -237,4 +241,40 @@ fn nothing_is_decided_until_the_replies_and_the_feed_have_caught_up() {
         assert!(second.orders.is_empty(), "{second:?}");
         assert!(first.heartbeats >= 1);
     }
+}
+
+#[test]
+fn a_reply_that_arrives_after_trading_stops_is_still_heard() {
+    let orders = TcpListener::bind("127.0.0.1:0").unwrap();
+    let feed = TcpListener::bind("127.0.0.1:0").unwrap();
+    let options = Options {
+        orders: orders.local_addr().unwrap(),
+        feed: feed.local_addr().unwrap(),
+        report_every: None,
+        run_for: Some(Duration::from_millis(600)),
+    };
+    thread::spawn(move || serve_feed(&feed, 0));
+    thread::spawn(move || {
+        let (mut probe, _) = orders.accept().unwrap();
+        accept_login(&mut probe, 0);
+        let (mut socket, _) = orders.accept().unwrap();
+        accept_login(&mut socket, 0);
+        let order = loop {
+            let packet = read_packet(&mut socket).unwrap();
+            if let ClientPacket::UnsequencedData(message) = ClientPacket::decode(&packet).unwrap() {
+                let Decoded::Supported(order) = Inbound::decode(message).unwrap() else {
+                    panic!("unsupported order");
+                };
+                break order;
+            }
+        };
+        thread::sleep(Duration::from_millis(1_000));
+        let reply = first_order_accepted(&order);
+        say(&mut socket, &ServerPacket::SequencedData(&reply));
+        while read_packet(&mut socket).is_some() {}
+    });
+    let never = AtomicBool::new(false);
+    let outcome = run(one_maker(), &options, &never, &mut Vec::new()).unwrap();
+    assert_eq!(outcome.health.replies, 1);
+    assert_eq!(outcome.portfolios[0].1.orders().len(), 1);
 }

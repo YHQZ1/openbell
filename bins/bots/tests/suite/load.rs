@@ -108,3 +108,21 @@ fn a_short_load_run_answers_every_order_and_passes_its_checks() {
     assert!(measured.delay.max < Duration::from_secs(5));
     assert!(measured.delay.median <= measured.delay.p99);
 }
+
+#[test]
+fn a_load_run_leaves_other_files_in_its_folder_alone() {
+    let folder = tempfile::tempdir().unwrap();
+    let kept = folder.path().join("kept");
+    std::fs::write(&kept, "mine").unwrap();
+    let status = std::process::Command::new(env!("CARGO_BIN_EXE_openbell-load"))
+        .args(["--rates", "200", "--clients", "2", "--seconds", "1"])
+        .arg("--exchange")
+        .arg(exchange_program())
+        .arg("--folder")
+        .arg(folder.path())
+        .status()
+        .unwrap();
+    assert!(status.success());
+    assert_eq!(std::fs::read_to_string(&kept).unwrap(), "mine");
+    assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 1);
+}
