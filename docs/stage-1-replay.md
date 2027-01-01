@@ -35,9 +35,25 @@ In the sample file, each message starts with a 2-byte length. I decoded the star
 
 ### Order book design, first version
 
-- Price levels are kept sorted, and each level is a first-in, first-out queue.
-- A map from order number to its position makes cancel and execute quick.
+**Status:** proposed, not built. Each stock has its own book.
+
+| Piece | Rust type | Why |
+|---|---|---|
+| Prices, in order | `BTreeMap` for each side | Stays sorted, so the best price is at one end |
+| Queue at each price | Linked list, using positions in a `Vec` | First in, first out, and removing from the middle does not search or shift |
+| Finding an order | `HashMap` from order number to position | Cancels give only the order number |
+
+The `Vec` owns every order and the links are plain numbers, which avoids shared ownership. Freed positions are reused.
+
+**Behaviour:**
+
+- A replaced order gets its new number and goes to the back of the queue at its new price. It keeps its side and stock.
+- An order at zero shares is removed, and so is a price with no orders.
+- An unknown order, a repeated order number, or removing more shares than remain returns an error and leaves the book unchanged.
+- Nothing visible outside the book may depend on `HashMap` order.
 - Prices stay integers, in ten-thousandths of a dollar.
+
+**Tests:** run the same random actions through this book and a slow one that scans a plain list, and compare them after every action. The price priority and cancelled order bugs in [lessons](lessons-from-v1.md) get their own regression tests.
 
 We start simple, measure, and only then optimise.
 

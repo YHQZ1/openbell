@@ -4,11 +4,11 @@ Last updated: 1 January 2027
 
 **Now:** stage 1 of 5, [replay a real Nasdaq day](stage-1-replay.md).
 
-**Next:** the order book in `crates/book`. Explain the design first, then build it with randomised tests against a slow, simple version.
+**Next:** the order book in `crates/book`. The [design](stage-1-replay.md#order-book-design-first-version) is written and waiting for the owner to approve it.
 
 ## Stage 1
 
-- [x] Workspace, quality checks and CI file
+- [x] Workspace, quality checks and CI, passing on Linux
 - [x] ITCH 5.0 parser
 - [x] Replay tool that counts messages and reports bad ones
 - [ ] Order book

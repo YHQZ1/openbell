@@ -19,6 +19,14 @@ A Nasdaq-style stock exchange core in Rust. Read [docs/progress.md](docs/progres
 - Explain in plain words, and explain each finance idea when it first comes up. Add it to [docs/finance.md](docs/finance.md).
 - Explain a design before building it, then walk through the code.
 
+## Starting a session
+
+1. Read `docs/progress.md` and the spec for the current stage.
+2. Run `git status` and `git log --oneline -5`. If they disagree with the progress page, say so.
+3. Say in a few lines where things stand and what you will do next.
+
+One session covers one piece of work. Decisions made in chat are written to `docs/` before the session ends, because the next session cannot see the chat.
+
 ## When a piece of work is finished
 
 Update `docs/progress.md`, and `README.md` if what works has changed. Add a file to `docs/decisions/` for any choice that would be costly to reverse. Each fact lives in one file, and other files link to it.
