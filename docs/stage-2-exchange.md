@@ -129,6 +129,8 @@ A request number that was already used produces no event.
 | Cancel to a size no smaller than the current one | Ignored |
 | The market closes | Every waiting order is cancelled. It cannot open again in the same log |
 
+The smaller choices the engine makes where this page says nothing are in the [code guide](code-guide.md#the-matching-engine).
+
 Order numbers and match numbers are given out by the engine, counting from 1.
 
 ### Sequencer

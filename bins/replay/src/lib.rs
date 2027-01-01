@@ -1,11 +1,9 @@
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
 
+use openbell_book::hash::Fnv1a;
 use openbell_book::{Book, BookError, Order};
 use openbell_protocol::itch::{Body, Message, Price, Side, Symbol};
-
-const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
-const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Place {
@@ -173,24 +171,19 @@ impl Market {
 
     #[must_use]
     pub fn fingerprint(&self) -> u64 {
-        let mut hash = FNV_OFFSET;
+        let mut hash = Fnv1a::default();
         for (locate, order) in self.orders() {
             let side = match order.side {
                 Side::Buy => b'B',
                 Side::Sell => b'S',
             };
-            let record = locate
-                .to_be_bytes()
-                .into_iter()
-                .chain([side])
-                .chain(order.price.0.to_be_bytes())
-                .chain(order.id.to_be_bytes())
-                .chain(order.shares.to_be_bytes());
-            for byte in record {
-                hash = (hash ^ u64::from(byte)).wrapping_mul(FNV_PRIME);
-            }
+            hash.write(&locate.to_be_bytes());
+            hash.write(&[side]);
+            hash.write(&order.price.0.to_be_bytes());
+            hash.write(&order.id.to_be_bytes());
+            hash.write(&order.shares.to_be_bytes());
         }
-        hash
+        hash.finish()
     }
 
     fn execute(

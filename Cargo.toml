@@ -13,6 +13,7 @@ publish = false
 criterion = { version = "0.8.2", default-features = false, features = ["cargo_bench_support"] }
 openbell-book = { path = "crates/book" }
 openbell-protocol = { path = "crates/protocol" }
+openbell-replay = { path = "bins/replay" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

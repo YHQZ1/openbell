@@ -1,0 +1,19 @@
+[package]
+name = "openbell-engine"
+description = "The matching engine: accounts, orders, trades and money"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+openbell-book.workspace = true
+openbell-protocol.workspace = true
+
+[dev-dependencies]
+openbell-replay.workspace = true
+proptest = "1.12.0"
+
+[lints]
+workspace = true
