@@ -2,9 +2,9 @@
 
 Last updated: 1 January 2027
 
-**Now:** stage 1 of 5, [replay a real Nasdaq day](stage-1-replay.md).
+**Now:** stage 2 of 5, [a working exchange](stage-2-exchange.md). Stage 1 is finished except for the full-day run.
 
-**Next:** a full-day run once the data has downloaded. The [stage 2 design](stage-2-exchange.md) is written and waits for the owner to read it. Nothing in stage 2 is built before that.
+**Next:** a full-day run once the data has downloaded. In stage 2: OUCH and SoupBinTCP, the matching engine and the log, each built on its own.
 
 ## Stage 1
 
@@ -19,6 +19,17 @@ Last updated: 1 January 2027
 - [x] Benchmarks for the order book and the replay path
 - [x] Coverage reports for Rust and the terminal
 - [ ] Full-day run and write-up
+
+## Stage 2
+
+- [x] Design, approved by the owner
+- [ ] OUCH, SoupBinTCP and writing ITCH
+- [ ] Matching engine
+- [ ] Log
+- [ ] One program, with restart and crash tests
+- [ ] Bots and the first load test
+- [ ] Our own feed in the terminal
+- [ ] Login and trading for people
 
 ## Open questions
 

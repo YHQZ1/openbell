@@ -1,6 +1,6 @@
 # Stage 2: a working exchange
 
-**Status:** draft, waiting for the owner to read it. Nothing here is built yet.
+**Status:** approved by the owner on 1 January 2027, with all five choices as recommended. Being built.
 
 Stage 1 replays what happened on someone else's exchange. Stage 2 makes our own: orders come in, buyers and sellers are matched, and everyone is told.
 
@@ -65,6 +65,67 @@ The order book from stage 1 is reused as it is.
 
 **Replacing an order** follows the OUCH rules. The new size counts shares already filled. If the new details are invalid, the original is cancelled. If there is not enough money, we refuse the change and keep the original.
 
+## How the parts fit
+
+Three crates that do not know about each other, joined by one program, `bins/exchange`.
+
+| Crate | Knows | Does not know |
+|---|---|---|
+| `crates/protocol` | How OUCH, SoupBinTCP and ITCH look as bytes | What an order does |
+| `crates/engine` | Accounts, matching and money | Networks, files, the clock |
+| `crates/sequencer` | Numbers, times, batches and the disk | What the bytes it stores mean |
+
+### Engine
+
+`Engine::apply(time, &command, &mut events)` is the only way to change it. `time` is nanoseconds since midnight. It never fails: a refusal is an event. `fingerprint()` returns the state as one number.
+
+**Commands.** The engine crate defines them and their byte form, which is what the log stores. An account is a `u32`, a request number (`UserRefNum`) a `u32`, and a price a `u64` in ten-thousandths of a dollar, as in OUCH.
+
+| Command | Carries |
+|---|---|
+| `AddStock` | Symbol |
+| `OpenAccount` | Account |
+| `DepositCash` | Account, amount |
+| `DepositShares` | Account, symbol, shares |
+| `OpenMarket`, `CloseMarket` | Nothing |
+| `Enter` | Account, request number, side, shares, symbol, price, day or IOC, client order id |
+| `Replace` | Account, original number, new number, shares, price, day or IOC, client order id |
+| `Cancel` | Account, request number, intended size |
+| `Refuse` | Account, request number, reason, client order id |
+
+`Refuse` is for a readable order that asks for something we do not support, such as a hidden order. The gateway notices it, and the engine uses up the number and sends the rejection, so the refusal is logged and numbered like any other.
+
+**Events.**
+
+- **Reply** to one account: accepted, replaced, cancelled with a reason, cancelled to prevent a self-trade, executed, or rejected with a reason.
+- **Feed**: an ITCH message from `crates/protocol`, for everyone.
+- **Command refused**: for setup commands, such as adding a stock twice.
+
+A request number that was already used produces no event.
+
+**Exact rules:**
+
+| Case | Result |
+|---|---|
+| Size is 0, or 1,000,000 or more | Rejected |
+| Price is 0 or above $199,999.99, or not in whole cents at $1 and above | Rejected |
+| Unknown stock, or the market is not open | Rejected |
+| Not enough cash or shares | Rejected |
+| A rejected new order | Its request number is used up |
+| Replace or cancel for an order that is not live | Ignored, and the number is not used up |
+| Replace with an invalid size or price, or a size no larger than what has filled | The original is cancelled, and the number is not used up |
+| Replace without enough cash or shares | Rejected, the number is used up, and the original stays. What the original had set aside counts as available |
+| Cancel to a size no smaller than the current one | Ignored |
+| The market closes | Every waiting order is cancelled. It cannot open again in the same log |
+
+Order numbers and match numbers are given out by the engine, counting from 1.
+
+### Sequencer
+
+It stores batches of `(time, bytes)`, gives each entry the next number from 1, and returns only after the disk has confirmed the batch. Times never go backwards: if the clock does, the last time is used again.
+
+A log file begins with the trading day and the rules version, both checked when it is opened. Only one program can have it open.
+
 ## The log
 
 **It stores what came in, not what happened.** The engine always does the same thing with the same input, so results can be worked out again. There is one truth and nothing to keep in agreement with it.
@@ -111,11 +172,9 @@ The feed is ITCH over SoupBinTCP. That reuses what we already have and cannot lo
 
 **Second part: people.** A landing page, login with GitHub, buying and selling in the terminal, a portfolio page, and keys for your own bots. Watching never needs a login. This part gets its own short design first, because it adds user accounts and a database.
 
-## Choices for you
+## Choices made
 
-Each has my recommendation. Say what you would change.
-
-1. **One program for now.** Gateway, sequencer and engine are separate crates but run as one program. Splitting them over the network gains nothing until there is more than one machine. The [architecture](architecture.md) shows them apart, which comes in stage 3.
+1. **One program for now.** Gateway, sequencer and engine run as one program, `bins/exchange`. Splitting them over the network gains nothing until there is more than one machine. The [architecture](architecture.md) shows them apart, which comes in stage 3.
 2. **No true market orders.** "Buy at any price" can be filled at a terrible price when few people are selling. The terminal's Buy button will send an IOC order with a limit 5% past the best price. This also removes the version one bug where market orders waited in the book at price 0.
 3. **No borrowing and no short selling.** Selling shares you don't own needs rules about lending and risk that teach us little about the core.
 4. **The older order is cancelled when you would trade with yourself.** Nasdaq offers several choices. This one is the simplest to explain.

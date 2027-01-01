@@ -81,17 +81,19 @@ crates/
   engine/      matching and risk
   sequencer/   numbering, log, replication
   sim/         deterministic crash simulator
-bins/          replay, gateway, core, marketdata, ledger
+bins/          replay, marketdata, exchange, ledger
 web/           terminal and control room
 deploy/  docs/
 ```
+
+In stage 2, `exchange` holds the gateway, sequencer and engine in one program. They become separate programs in stage 3, when there is more than one machine.
 
 ## Stages
 
 | Stage | You can show | Done when |
 |---|---|---|
 | 1. Replay | A real Nasdaq day playing in a live terminal | The book rebuilds with no errors ([spec](stage-1-replay.md)) |
-| 2. Exchange | Bots trading with each other | Replaying the log gives an identical state ([draft](stage-2-exchange.md)) |
+| 2. Exchange | Bots trading with each other | Replaying the log gives an identical state ([spec](stage-2-exchange.md)) |
 | 3. Unkillable | Kill the leader at full load | Thousands of simulated crashes, no lost or repeated trade |
 | 4. Fast and big | Published latency numbers | Anyone can rerun the benchmark on Linux |
 | 5. Full venue | Auctions, surveillance, ledger, control room | The ledger balances after every chaos run |
