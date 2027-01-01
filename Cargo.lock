@@ -1329,6 +1329,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "openbell-raft"
+version = "0.2.0"
+
+[[package]]
 name = "openbell-replay"
 version = "0.2.0"
 dependencies = [
@@ -1346,6 +1350,15 @@ dependencies = [
  "criterion",
  "proptest",
  "tempfile",
+]
+
+[[package]]
+name = "openbell-sim"
+version = "0.2.0"
+dependencies = [
+ "openbell-engine",
+ "openbell-protocol",
+ "openbell-raft",
 ]
 
 [[package]]
