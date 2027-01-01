@@ -65,6 +65,8 @@ For Rust, which needs [cargo-llvm-cov](https://github.com/taiki-e/cargo-llvm-cov
 cargo llvm-cov --workspace --html
 ```
 
+The CI job has two extra settings, `%c` in the file name and `runtime-counter-relocation`, which save the counts as the program runs. Without them the market data service looks untested, because its test stops it before it can save them.
+
 The code that connects to a real browser (`main.tsx`, `browserSocket.ts`, `browserFrames.ts` and part of `Charts.tsx`) is not covered. It is checked by opening the terminal.
 
 ## Fuzzing

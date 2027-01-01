@@ -31,6 +31,9 @@ jobs:
   coverage:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      LLVM_PROFILE_FILE_NAME: openbell-%p%c.profraw
+      RUSTFLAGS: -C llvm-args=-runtime-counter-relocation
     steps:
       - uses: actions/checkout@v7
       - run: rustup show
