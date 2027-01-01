@@ -14,7 +14,8 @@ Last updated: 1 January 2027
 - [x] Order book, tested against a slow version
 - [x] Replay tool rebuilds every stock's book, with a state hash and priority check
 - [x] Parser fuzzing
-- [ ] WebSocket service and live view
+- [x] Terminal screen on simulated data
+- [ ] WebSocket service, and the terminal connected to it
 - [ ] Full-day run, benchmarks and write-up
 
 ## Open questions
@@ -38,3 +39,5 @@ Last updated: 1 January 2027
 **1 January 2027.** Added fuzzing for the parser and the frame reader. In a 60-second run they handled 72 million and 9 million inputs with no crash, and the fuzzers caught every bug planted to test them.
 
 **1 January 2027.** The replay tool now rebuilds every stock's book. On the 30 July 2019 slice it made 149,601 book changes and refused none. All 186 executions hit the first order in line, no book was locked or crossed, and the state hash was `a1b139e64e762e7a`. Two separate Python versions gave the same hash, one of them written only from the documented format. The slice ends at 04:07, so normal trading is still unchecked.
+
+**1 January 2027.** Built the terminal screen in `web/`, on simulated data. Review planted 12 bugs and five got past its tests. One showed a check that could never fire, which was removed. The tests now catch the other four. Not yet tried in Safari, in Firefox, on a real phone or with a screen reader.

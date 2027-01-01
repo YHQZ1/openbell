@@ -42,6 +42,8 @@ The orders still waiting, for one stock:
 
 **Depth.** How many shares are waiting at each price.
 
+**Depth heatmap.** A picture of depth over time. Time runs across, price runs up, and a brighter spot means more shares waiting at that price. A long bright line is a large amount of shares that stayed at one price.
+
 **Locked.** The best bid equals the best ask. A buyer and a seller are asking for the same price, yet have not traded.
 
 **Crossed.** The best bid is above the best ask. Someone offers to pay more than someone else is asking.
