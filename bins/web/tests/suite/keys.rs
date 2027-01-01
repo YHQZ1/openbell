@@ -115,11 +115,9 @@ async fn every_connection_gets_the_missing_accounts_then_all_keys_then_keys_read
     eventually("ready again", async || world.exchange.keys_ready()).await;
     ready(&asha).await;
     let heard = world.exchange.heard();
-    let mut expected = [
-        format!("key {}", asha.account + 1),
-        format!("key {}", ben.account + 1),
-    ];
-    expected.sort();
+    let mut bots = [asha.account + 1, ben.account + 1];
+    bots.sort_unstable();
+    let expected = bots.map(|bot| format!("key {bot}"));
     assert_eq!(heard[..2], expected, "{heard:?}");
     assert_eq!(heard[2], "keys ready");
     assert_eq!(heard.len(), 3, "{heard:?}");

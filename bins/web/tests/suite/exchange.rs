@@ -56,6 +56,7 @@ struct Inner {
     keys: BTreeMap<u32, [u8; 32]>,
     keys_ready: bool,
     away: bool,
+    feed_away: bool,
     holding: bool,
     muted: bool,
     door_logins: usize,
@@ -343,6 +344,21 @@ impl Exchange {
         self.change(|inner| inner.away = false);
     }
 
+    pub(crate) fn stop_feed(&self, away: bool) {
+        self.change(|inner| {
+            inner.feed_away = away;
+            if away {
+                let door = inner.door;
+                for (&number, socket) in &inner.sockets {
+                    if Some(number) != door {
+                        let _closed = socket.shutdown(Shutdown::Both);
+                    }
+                }
+                inner.sockets.retain(|&number, _| Some(number) == door);
+            }
+        });
+    }
+
     pub(crate) fn mute(&self, muted: bool) {
         self.change(|inner| inner.muted = muted);
     }
@@ -499,7 +515,7 @@ impl Exchange {
         };
         let (number, from) = {
             let mut inner = self.lock();
-            if inner.away {
+            if inner.away || (port == Port::Feed && inner.feed_away) {
                 return Ok(());
             }
             let (user, secret) = match port {

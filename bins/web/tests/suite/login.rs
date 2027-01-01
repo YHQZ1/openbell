@@ -10,6 +10,7 @@ const GRAND: u64 = 1_000_000_000;
 struct Started {
     cookie: String,
     state: String,
+    github: String,
     callback: String,
 }
 
@@ -23,12 +24,13 @@ async fn start_login(world: &World, person: &Person) -> Started {
     assert_eq!(start.status(), 303);
     let cookie = value_of(&set_cookie(&start, "openbell_login").unwrap());
     let github = start.headers()["location"].to_str().unwrap().to_owned();
-    let back = person.client.get(github).send().await.unwrap();
+    let back = person.client.get(&github).send().await.unwrap();
     let callback = back.headers()["location"].to_str().unwrap().to_owned();
     let state = cookie.split_once('=').unwrap().1.to_owned();
     Started {
         cookie,
         state,
+        github,
         callback,
     }
 }
@@ -189,7 +191,10 @@ async fn a_wrong_missing_or_reused_state_logs_nobody_in() {
     let (status, _, session) = finish(&asha, &one.callback, &one.cookie).await;
     assert_eq!(status, 303);
     assert!(session.is_some());
-    let (status, body, session) = finish(&asha, &one.callback, &one.cookie).await;
+    let back = asha.client.get(&one.github).send().await.unwrap();
+    let fresh_code = back.headers()["location"].to_str().unwrap();
+    assert_ne!(fresh_code, one.callback);
+    let (status, body, session) = finish(&asha, fresh_code, &one.cookie).await;
     assert_eq!(status, 400, "{body}");
     assert_eq!(session, None);
 }

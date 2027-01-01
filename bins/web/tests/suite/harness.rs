@@ -46,7 +46,7 @@ pub(crate) struct World {
     pub(crate) github: GitHub,
     pub(crate) exchange: Exchange,
     pub(crate) url: String,
-    port: u16,
+    listener: std::net::TcpListener,
     settings: Value,
     service: Option<Runtime>,
     makers: u32,
@@ -70,7 +70,9 @@ impl World {
         let database = Database::new();
         let github = GitHub::start().await;
         let exchange = Exchange::start();
-        let port = free_port();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let port = listener.local_addr().unwrap().port();
         let mut settings = config(port, &database, &github, &exchange);
         change(&mut settings);
         let mut world = Self {
@@ -78,7 +80,7 @@ impl World {
             github,
             exchange,
             url: format!("http://127.0.0.1:{port}"),
-            port,
+            listener,
             settings,
             service: None,
             makers: 0,
@@ -93,8 +95,7 @@ impl World {
 
     pub(crate) async fn start_service(&mut self) {
         let config = Config::parse(&self.settings.to_string()).unwrap();
-        let listener = std::net::TcpListener::bind(("127.0.0.1", self.port)).unwrap();
-        listener.set_nonblocking(true).unwrap();
+        let listener = self.listener.try_clone().unwrap();
         let runtime = Runtime::new().unwrap();
         runtime.spawn(async move {
             let listener = TcpListener::from_std(listener).unwrap();

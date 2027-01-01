@@ -126,6 +126,27 @@ fn a_reply_that_cannot_be_true_is_an_error() {
 }
 
 #[test]
+fn a_replaced_order_keeps_what_it_had_filled() {
+    let mut account = Account::new(1_000, false);
+    account.hear(&accepted(1, Side::Buy, 10, 100)).unwrap();
+    account.hear(&executed(1, 3, 100)).unwrap();
+    let Outbound::Accepted { timestamp, order } = accepted(2, Side::Buy, 4, 50) else {
+        unreachable!();
+    };
+    account
+        .hear(&Outbound::Replaced {
+            timestamp,
+            orig_user_ref: 1,
+            order,
+        })
+        .unwrap();
+    assert_eq!(account.order(1), None);
+    let order = account.order(2).unwrap();
+    assert_eq!((order.shares, order.open, order.filled), (7, 4, 3));
+    assert_eq!(account.cash_set_aside(), 200);
+}
+
+#[test]
 fn a_bot_account_forgets_finished_orders_and_only_so_many_trades_are_kept() {
     let mut bot = Account::new(1_000_000, false);
     let mut browser = Account::new(1_000_000, true);
