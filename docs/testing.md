@@ -11,7 +11,7 @@ Run this before every commit. CI runs the same script.
 It needs two tools, installed once:
 
 ```bash
-cargo install --locked cargo-machete@0.9.1 cargo-deny@0.22.3
+cargo install --locked cargo-machete@0.10.1 cargo-deny@0.22.3
 ```
 
 | Rule | Enforced by |
@@ -22,6 +22,7 @@ cargo install --locked cargo-machete@0.9.1 cargo-deny@0.22.3
 | No unused dependencies | `cargo-machete` |
 | No known vulnerabilities, withdrawn versions or unexpected licences | `cargo-deny` |
 | Dependencies stay up to date | Dependabot, weekly |
+| No broken links between docs | `scripts/check-links.sh` |
 | All tests pass | `cargo test` |
 
 **One gap:** the compiler cannot tell when a *public* function is unused, because another crate might call it. We check for that in review.

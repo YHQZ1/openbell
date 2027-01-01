@@ -108,7 +108,11 @@ Folders are added when they have working code in them.
 | Document | What it covers |
 |---|---|
 | [Architecture](docs/architecture.md) | How the whole exchange fits together |
-| [Stage 1](docs/stage-1-replay.md) | What is being built now, with a finance primer for newcomers |
+| [Stage 1](docs/stage-1-replay.md) | What is being built now |
+| [Progress](docs/progress.md) | What is done, what is next and what is undecided |
+| [Code guide](docs/code-guide.md) | A walk through the code for people newer to Rust |
+| [Finance](docs/finance.md) | Trading terms in plain words |
+| [Decisions](docs/decisions/README.md) | Why the big choices were made |
 | [Testing](docs/testing.md) | Quality rules and every kind of test |
 | [Lessons from version one](docs/lessons-from-v1.md) | The bugs that shaped this design |
 
@@ -118,7 +122,7 @@ Folders are added when they have working code in them.
 ./scripts/check.sh
 ```
 
-This checks formatting, lints, dead code, unused and vulnerable dependencies, and runs all tests. The parser is also tested with random input to make sure it never crashes.
+This checks formatting, lints, dead code, unused and vulnerable dependencies and broken links in the docs, and runs all tests. See [CONTRIBUTING.md](CONTRIBUTING.md) to set up. The parser is also tested with random input to make sure it never crashes.
 
 ## Background
 
@@ -129,3 +133,7 @@ Openbell replaces an earlier exchange of mine, built in Go as eight services. An
 - Openbell is a learning and engineering project. It is not a licensed exchange and handles no real money.
 - It is not connected to or endorsed by Nasdaq. Nasdaq is a trademark of Nasdaq, Inc.
 - Nasdaq's sample data is not included or redistributed.
+
+## Licence
+
+Available under either the [MIT](LICENSE-MIT) or [Apache 2.0](LICENSE-APACHE) licence, at your choice.

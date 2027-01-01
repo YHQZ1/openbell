@@ -4,31 +4,7 @@
 
 No trading yet. This stage teaches the order book and Rust, and gives us something real to check against.
 
-## The finance you need
-
-**Order.** "I want to buy 100 shares of Apple, paying at most $200." It has a side (buy or sell), a quantity and a price.
-
-**Limit and market orders.** A limit order names its worst acceptable price. A market order says "fill me now at whatever price is available".
-
-**Order book.** The list of orders still waiting, per stock:
-
-```
-  SELLERS (asks)     200.03   500 shares
-                     200.02   300 shares   <- best ask
-  ---------------- spread: 0.02 ----------------
-  BUYERS  (bids)     200.00   400 shares   <- best bid
-                     199.99   900 shares
-```
-
-**Spread.** The gap between the best bid and the best ask. A small spread means it's cheap to trade.
-
-**Trade.** Someone agrees to the other side's price. If you send "buy 300 at 200.02", you take the best ask and that line disappears.
-
-**Price-time priority.** The best price goes first. At the same price, whoever arrived first goes first. The first version of this project got this wrong.
-
-**Maker and taker.** The maker's order was waiting in the book. The taker's order arrived and matched it.
-
-**Hidden orders.** Some orders don't show in the public book. Their trades appear, but we never see them waiting.
+New to trading? Read [finance.md](finance.md) first.
 
 ## How the feed works
 

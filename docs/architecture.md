@@ -58,11 +58,13 @@ We start with a subset of OUCH: enter, replace, cancel, and their responses.
 
 ## Main decisions
 
+The longer reasoning for the biggest ones is in [decisions](decisions/README.md).
+
 | Decision | Why | What we give up |
 |---|---|---|
 | **Rust for the whole backend** | No garbage collector, and one shared protocol library | Slower start than Go |
 | **Single-threaded engine per group of symbols** | Deterministic, no locks | One engine cannot use many cores, so we split symbols |
-| **Leader election inside the replicated log (Raft)** | One system decides both who leads and what is saved. Replaces my earlier etcd idea | More to understand in stage 3 |
+| **Leader election inside the replicated log (Raft)** | One system decides both who leads and what is saved. Chosen over etcd | More to understand in stage 3 |
 | **Risk checks inside the engine's stream** | Balances can never go stale | The engine does slightly more work per order |
 | **Our own log files, no Kafka or Redis** | The sequenced stream already provides order and replay | We write and test the storage code |
 | **Postgres only for accounts and ledger** | Good for queries, too slow for the trading path | Ledger runs slightly behind live trading |

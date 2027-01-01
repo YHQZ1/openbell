@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-for tool in cargo-machete@0.9.1 cargo-deny@0.22.3; do
+for tool in cargo-machete@0.10.1 cargo-deny@0.22.3; do
   command -v "${tool%@*}" >/dev/null || {
     echo "missing ${tool%@*}, install it with: cargo install --locked $tool"
     exit 1
@@ -19,6 +19,9 @@ if grep -rnE '(^|[[:space:]])(//|/\*)' --include='*.rs' crates bins; then
   echo "remove the comments above"
   exit 1
 fi
+
+step "links in the docs"
+./scripts/check-links.sh
 
 step "lints and dead code"
 cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
