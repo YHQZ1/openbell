@@ -213,6 +213,6 @@ Auctions, price bands and automatic halts, fees, hidden orders and the separate 
 - [ ] No confirmed order is missing after killing the program at random moments, or after a simulated power failure.
 - [ ] Cash and shares balance after every test.
 - [ ] The public feed rebuilds the same books.
-- [ ] Bots trade with each other and the terminal shows it live.
+- [x] Bots trade with each other and the terminal shows it live.
 - [ ] A person can log in and trade in the browser.
 - [ ] Every stage 2 bug in [lessons from version one](lessons-from-v1.md) has a test.

@@ -4,7 +4,7 @@
 
 Openbell is being built to take in orders, match buyers with sellers, publish every change, and keep running when machines fail. It uses the message formats Nasdaq publishes, so it can be tested against real market data.
 
-> **Status: stage 1 of 5.** Openbell can read Nasdaq's ITCH 5.0 market data and rebuild the order book of every stock from it. A trading terminal in the browser can play that day back. It cannot trade yet.
+> **Status: stage 2 of 5.** Openbell runs its own exchange on one machine: bots send it orders, it matches them, and a trading terminal in the browser shows the market live. It can also read Nasdaq's ITCH 5.0 market data and play a recorded day back. People cannot log in and trade yet.
 
 [What works](#what-works-today) · [Quick start](#quick-start) · [Design](#design) · [Roadmap](#roadmap) · [Repository](#repository) · [Testing](#testing) · [Background](#background)
 
@@ -23,11 +23,11 @@ Three promises, each of which has to be proven by a test before it is claimed he
 | ITCH 5.0 parser: all 23 message types recognised, the 11 that drive the book and its reference data decoded | Working |
 | Replay tool: rebuilds every stock's order book from a recorded file, reports anything that does not fit, checks that trades took the first order in line, and prints a hash of the final state | Working |
 | Order book for one stock: add, execute, cancel, delete, replace, best prices and depth | Working |
-| Trading terminal in the browser: order book, price chart, depth heatmap and recent trades | Working, on a recorded file or on simulated data |
-| Market data service: plays a recorded file to the terminal over a WebSocket, with pause, restart and 1x, 10x or 100x speed | Working, tried only on the quiet hour before the market opens |
+| Trading terminal in the browser: order book, price chart, depth heatmap and recent trades | Working, on our own exchange, a recorded file or simulated data |
+| Market data service: sends the terminal our exchange's live feed, or plays a recorded file with pause, restart and 1x, 10x or 100x speed | Working. Recordings tried only on the quiet hour before the market opens |
 | Exchange: takes orders over OUCH, saves each one before acting on it, matches them, moves cash and shares, and publishes an ITCH feed. After being killed it restarts from its log with the same state | Working on one machine |
 | Trading bots: market makers and takers that log in over OUCH and trade five invented stocks with each other | Working, on that exchange |
-| Our own market in the terminal, login for people, replication | Not built |
+| Login and trading for people, replication | Not built |
 
 Output from the first part of a real 2019 trading day:
 
@@ -76,7 +76,9 @@ To start the exchange with seven bots trading on it:
 ./scripts/market.sh
 ```
 
-It prints prices and trades every ten seconds until you press Ctrl-C. The exchange takes orders on port 7900 and sends its feed on port 7901, on this computer only. The [code guide](docs/code-guide.md#the-bots) explains how the bots decide and how to run each part alone.
+It prints prices and trades every ten seconds until you press Ctrl-C. To [watch it in the browser](#watch-the-market), leave it running. The exchange takes orders on port 7900 and sends its feed on port 7901, on this computer only. The [code guide](docs/code-guide.md#the-bots) explains how the bots decide and how to run each part alone.
+
+### Watch the market
 
 To open the terminal you need [Node](https://nodejs.org) 22.12 or newer and [pnpm](https://pnpm.io). On its own it shows invented companies and prices.
 
@@ -88,13 +90,19 @@ pnpm --dir web install
 pnpm --dir web dev
 ```
 
-To play a recorded file instead, start the service:
+To show our own exchange, with `./scripts/market.sh` running in another window:
+
+```bash
+VITE_MARKET_SOURCE=live pnpm --dir web dev
+```
+
+To play a recorded file instead, stop `market.sh` and start the service:
 
 ```bash
 cargo run --release -p openbell-marketdata -- data/12302019.NASDAQ_ITCH50.gz --from 09:30
 ```
 
-Then, in a second terminal:
+Then, in a second window:
 
 ```bash
 VITE_MARKET_SOURCE=replay pnpm --dir web dev
@@ -102,7 +110,7 @@ VITE_MARKET_SOURCE=replay pnpm --dir web dev
 
 ## Design
 
-This is the target. So far one exchange runs as a single program, with bots trading on it. The replicas, ledger and surveillance do not exist, and the terminal plays recordings, not our own market.
+This is the target. So far one exchange runs as a single program, with bots trading on it. The replicas, ledger and surveillance do not exist.
 
 ```mermaid
 flowchart TD
@@ -133,8 +141,8 @@ More detail: [architecture](docs/architecture.md).
 
 | Stage | Result | Done when |
 |---|---|---|
-| **1. Replay** (now) | A real Nasdaq day in a live terminal | The book rebuilds with no errors |
-| **2. Exchange** | Bots trade with each other | Replaying the log gives an identical state |
+| **1. Replay** | A real Nasdaq day in a live terminal | The book rebuilds with no errors |
+| **2. Exchange** (now) | Bots trade with each other | Replaying the log gives an identical state |
 | **3. Unkillable** | The leader can die under full load | Thousands of simulated crashes lose nothing |
 | **4. Fast and big** | Published latency figures | Anyone can rerun the benchmark |
 | **5. Full venue** | Auctions, surveillance, ledger | The ledger balances after every chaos run |
@@ -143,13 +151,14 @@ More detail: [architecture](docs/architecture.md).
 
 ```
 crates/protocol/   wire formats, as a library
+crates/client/     log in to a feed and follow it, as a library
 crates/book/       order book for one stock, as a library
 crates/engine/     matching, accounts and money, as a library
 crates/sequencer/  the log that numbers and saves every message, as a library
 bins/exchange/     the exchange itself
 bins/bots/         trading bots and the load test
 bins/replay/       reads recorded market data
-bins/marketdata/   plays a recorded file to the terminal
+bins/marketdata/   sends the live feed or a recorded file to the terminal
 scripts/check.sh   every quality check in one command
 web/               trading terminal, in TypeScript and React
 fuzz/              generated input for the parsers
