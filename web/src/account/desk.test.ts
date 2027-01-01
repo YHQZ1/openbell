@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { unanswered } from './clicks';
+import { fillsOf, unanswered } from './clicks';
+import { parsePortfolio } from './parse';
 import { account, event, HELLO, ME, order, portfolio, testDesk } from './testKit';
 
 const BUY = { symbol: 'BRASSOWL', side: 'buy', shares: 30, type: 'now' } as const;
@@ -560,5 +561,71 @@ describe('what arrives late or out of order', () => {
     await clock.pass(500);
     await server.pending('/api/me').answer(undefined);
     expect(desk.read().session.kind).toBe('in');
+  });
+});
+
+describe('answers that cross each other', () => {
+  it('does not ask again about a click whose request failed after its event arrived', async () => {
+    const { server, live, clock, first, post } = await placed();
+    const done = order({ open: 0, filled: 30, state: 'done' });
+    await live.latest().say(event('filled', { shares: 30, price: 864_200, order: done }));
+    await post().answer(undefined);
+    expect(first().phase).toBe('accepted');
+    await clock.pass(60_000);
+    expect(server.of('/api/orders')).toHaveLength(1);
+  });
+
+  it('does not finish a waiting order from figures read while the exchange is away', async () => {
+    const { server, live, clock, first, post } = await placed(LIMIT);
+    await live.latest().say(event('accepted'));
+    await post().answer(202, { status: 'sent' });
+    await server.pending('/api/portfolio').answer(200, portfolio({ exchange: 'away' }));
+    await clock.pass(300);
+    await server.pending('/api/portfolio').answer(200, portfolio({ exchange: 'away' }));
+    expect(first().order?.state).toBe('waiting');
+    await live.latest().say({ type: 'refresh' });
+    await clock.pass(300);
+    await server.pending('/api/portfolio').answer(200, portfolio());
+    expect(first().order?.state).toBe('done');
+  });
+
+  it('frees a cancel button as soon as the live connection is back', async () => {
+    const { desk, server, live, clock, logIn } = testDesk();
+    await logIn(ME, portfolio({ browser: account({ orders: [order()] }) }));
+    desk.cancel('browser', 1);
+    await server.pending('/api/cancel').answer(202, { status: 'sent' });
+    await live.latest().drop();
+    await clock.pass(500);
+    await server.pending('/api/me').answer(200, ME);
+    expect(desk.read().cancelling.size).toBe(1);
+    await live.latest().say(HELLO);
+    expect(desk.read().cancelling.size).toBe(0);
+  });
+
+  it('shows the next person nothing of what the last one ordered', async () => {
+    const { desk, server, live, clock, post } = await placed();
+    await post().answer(200, { status: 'rejected', reason: 'other' });
+    await live.latest().drop();
+    desk.cancel('browser', 1);
+    await server.pending('/api/cancel').answer(401, error('not_logged_in'));
+    expect(desk.read().session.kind).toBe('out');
+    expect(desk.read().clicks).toHaveLength(1);
+    await clock.pass(500);
+    await server.pending('/api/me').answer(200, { ...ME, username: 'ben', browser_account: 2000 });
+    expect(desk.read().session).toMatchObject({ kind: 'in', me: { username: 'ben' } });
+    expect(desk.read().clicks).toHaveLength(0);
+  });
+
+  it('gives no price while the trades it knows do not add up to what was filled', async () => {
+    const { first, post } = await placed();
+    await post().answer(200, {
+      status: 'accepted',
+      order: order({ open: 0, filled: 30, state: 'done' }),
+    });
+    const trade = { order: 1, symbol: 'BRASSOWL', side: 'buy', price: 864_200, time: 1 };
+    const knowing = (shares: number) =>
+      parsePortfolio(portfolio({ browser: account({ trades: [{ ...trade, shares }] }) }));
+    expect(fillsOf(first(), knowing(10))).toEqual([]);
+    expect(fillsOf(first(), knowing(30))).toMatchObject([{ shares: 30, price: 864_200 }]);
   });
 });

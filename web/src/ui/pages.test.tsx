@@ -344,6 +344,18 @@ describe('the ticket', () => {
     });
   });
 
+  it('sends no price with a now order after a price was typed for a limit', async () => {
+    const page = open('/market');
+    await page.signIn();
+    await choose('limit');
+    await type(shares(), '5');
+    await type(price(), '80');
+    await choose('now');
+    await press(find('.ticket button[type="submit"]'));
+    expect(page.server.pending('/api/orders').body).toMatchObject({ type: 'now', shares: 5 });
+    expect(page.server.pending('/api/orders').body).not.toHaveProperty('price');
+  });
+
   it('says sent until the exchange answers, then what was bought, in an announced place', async () => {
     const page = await ticket();
     await type(shares(), '30');

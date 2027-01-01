@@ -218,7 +218,7 @@ export function createDesk({ http, connect, delay, clickId }: DeskOptions): Desk
         break;
       }
       case 'order': {
-        if (message.account === 'browser' && message.click !== undefined) {
+        if (message.click !== undefined) {
           update(message.click, (click) => heard(click, message));
         }
         const done = message.order?.state === 'done' || message.what === 'rejected';
