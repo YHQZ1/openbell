@@ -42,7 +42,7 @@ A test is added together with the code it covers, never as an empty placeholder.
 | **Property** | Does it hold for any input? | `tests/`, with `proptest` | Parser never panics, book and matching engine match simple, slow versions | Every new crate |
 | **Fuzz** | Can hostile input break it? | `fuzz/` | Every decoder: ITCH, OUCH, SoupBinTCP and the frame reader | Every new decoder |
 | **Regression** | Did an old bug return? | Beside the related tests | Price priority, cancelled orders, partial fills, and the engine's [lessons](lessons-from-v1.md) | Every bug we fix, plus each remaining bug in [lessons-from-v1](lessons-from-v1.md) |
-| **Replay** | Same input, same result? | `tests/` in `bins/replay` and `crates/engine` | State hash and engine fingerprint, each with a value pinned | A full day, run locally |
+| **Replay** | Same input, same result? | `tests/` in `bins/replay` and `crates/engine` | State hash and engine fingerprint, each with a value pinned. A [full day](stage-1-replay.md#the-full-day), run by hand | Every change to the book or the parser |
 | **End-to-end** | Does an order travel through the whole system? | `tests/` in each program | A recorded file through the real service to a WebSocket client, orders through the real exchange, and bots trading on it | The terminal on our exchange |
 | **Load** | How does it behave under heavy traffic? | `bins/bots`, `benches/` in each crate | [Order book and replay benchmarks](benchmarks.md), and [the exchange under load](benchmarks.md#the-exchange-under-load) | Linux in stage 4 |
 | **Crash and chaos** | Is anything lost when machines fail? | `crates/sim`, `tests/` | [The log](#crash-tests-for-the-log) and [the exchange](#crash-tests-for-the-exchange) | Stage 3 |
@@ -96,6 +96,33 @@ The same longer-run and seed settings as the crash tests above apply, with `--te
 The tests that start the real exchange, in `bins/bots/tests/suite/live.rs`, `load.rs` and `bins/marketdata/tests/live_service.rs`, first ask `cargo` to build it, so that they also work when only this package is tested.
 
 Most of what matters is tested without a network. `simulation.rs` connects the bot code to the engine directly, delays replies and orders by random amounts, and fails if the engine ever refuses an order. It found that a cheaper, larger replacement could be refused, which is now a test in `portfolio.rs`.
+
+## Tests for the web service
+
+`bins/web/tests/suite/` runs the service inside the test, with three stand-ins: a pretend GitHub, a pretend exchange that speaks the door and the feed and runs the real engine, and a Postgres server of its own.
+
+**Postgres is needed to run the tests.** They look for `initdb` and `pg_ctl` in the usual Homebrew and Linux folders and on the `PATH`. Each test program starts one server in a temporary folder, reached only by a Unix socket, gives every test its own database, and removes the folder when it ends. No server that is already running is touched.
+
+| File | What it checks |
+|---|---|
+| `login.rs` | The whole login, a wrong, missing or reused state, a refusal, expiry, logout and the limit on people |
+| `trading.rs` | Each kind of order, the same click again, cancels, and what pages hear |
+| `security.rs` | One person trying every request with another's ids, other origins, and what is stored |
+| `keys.rs` | Making, replacing and switching off a key, and a bot using it |
+| `away.rs` | The exchange gone, silent, holding an order, losing it, and a new trading day |
+| `portfolio.rs` | 10,000 random trades, each portfolio compared with the engine's balances |
+| `units.rs` | Prices, the rate limit and the settings file |
+| `crash.rs` | The real program, killed at random moments while clicks are sent and sent again |
+
+`crash.rs` checks that every click was carried out exactly once, and that nothing secret is in the logs. It kills 8 times. For a longer run, and to repeat one with the seed it printed:
+
+```bash
+OPENBELL_CRASH_ROUNDS=200 cargo test --release -p openbell-web --test suite killing -- --nocapture
+```
+
+Set `OPENBELL_CRASH_SEED` to reuse a seed.
+
+**What they do not show:** that the real GitHub and the real exchange behave as the stand-ins do, or how a real browser treats the cookies.
 
 ## The matching engine
 

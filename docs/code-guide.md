@@ -1,6 +1,6 @@
 # Code guide
 
-The code has no comments, so this guide explains how to read it. Start with `frame.rs`, then `itch.rs`, then the order book in `crates/book`, then the replay tool: `lib.rs` and `main.rs`. The [matching engine](#the-matching-engine) builds on the order book and can be read next. [The exchange](#the-exchange) joins the engine to the log and the network, and [the bots](#the-bots) trade on it. The [market data service](#the-market-data-service) and the terminal come last.
+The code has no comments, so this guide explains how to read it. Start with `frame.rs`, then `itch.rs`, then the order book in `crates/book`, then the replay tool: `lib.rs` and `main.rs`. The [matching engine](#the-matching-engine) builds on the order book and can be read next. [The exchange](#the-exchange) joins the engine to the log and the network, and [the bots](#the-bots) trade on it. The [web service](#the-web-service) trades for people. The [market data service](#the-market-data-service) and the terminal come last.
 
 ## How the pieces connect
 
@@ -12,6 +12,9 @@ bins/bots/src/                trading bots and the load test
 bins/exchange/src/            the running exchange
         | uses
 crates/engine, crates/sequencer, crates/protocol
+
+bins/web/src/                 logs people in and trades for them
+        | OUCH through the exchange's private door, ITCH feed out
 
 web/                          the terminal, in a browser
         | WebSocket
@@ -151,10 +154,12 @@ To delete the middle one, look up its position, then point 0 and 2 at each other
 
 | Action | Feed messages | Effect |
 |---|---|---|
-| `add` | `A`, `F` | Joins the back of the queue at its price |
+| `add` | `A`, `F` | Joins the queue at its price, behind every lower order number |
 | `reduce` | `E`, `C`, `X` | Takes shares away and keeps the place in line. At zero, it deletes the order |
 | `delete` | `D` | Unlinks the order. If it was the last one at its price, the price goes too |
-| `replace` | `U` | Deletes the old order and adds the new one at the back |
+| `replace` | `U` | Deletes the old order and adds the new one, which normally puts it at the back |
+
+**Finding the place in line.** `add` starts at the back and steps forward past any order with a higher number. Numbers almost always rise, so it normally stops at once. Around the opening, real Nasdaq data announces [older orders late](stage-1-replay.md#what-it-taught-us), and then it walks. The walk is as long as the number of newer orders at that price.
 
 **Every check comes before the first change.** That is how a refused action leaves the book untouched.
 
@@ -604,6 +609,39 @@ For each number of clients and each rate it starts a fresh exchange on free port
 
 `check.rs` replays the log with the engine. It is the only part of the package that looks inside, and the bots do not use it.
 
+## The web service
+
+`bins/web` is the program between a person's browser and the exchange. [What it does](web-service.md) lists its routes and messages.
+
+| File | What it holds | Touches sockets or the database |
+|---|---|---|
+| `portfolio.rs` | One account's cash, shares, orders, trades and clicks, worked out from its replies | No |
+| `price.rs` | The limit of a "buy now" or "sell now" | No |
+| `throttle.rs` | 10 requests a second | No |
+| `json.rs` | What is sent to pages | No |
+| `secret.rs` | Random tokens and keys, and their hashes | Random numbers only |
+| `config.rs` | The settings file | Files |
+| `desk.rs` | Everything shared: the portfolios, the clicks on their way, the pages to tell | No |
+| `door.rs` | The one task that talks to the door | Both |
+| `link.rs` | One SoupBinTCP connection, kept open | Sockets |
+| `feed.rs` | The books from the public feed, for best prices | Sockets |
+| `api.rs` | The routes, cookies and errors | Both |
+| `github.rs` | The two calls to GitHub | Sockets |
+| `db.rs` | Every query | Database |
+| `live.rs` | One page's WebSocket | Sockets |
+
+**Read `portfolio.rs`, then `door.rs`.** `Account::hear` takes one reply and changes the account, or says that the reply cannot be true. `Clerk` in `door.rs` is the only thing that writes to the exchange.
+
+**One task, so no two orders get the same number.** A route does not send anything itself. It puts an `Ask` on a channel and waits for the `Answer`. The clerk takes one at a time, checks the click, picks the number and writes. It also applies the replies, so a check and a send cannot be split by a reply arriving.
+
+**The lock is never held while waiting.** `desk.ledger()` is an ordinary mutex, used for a few lines at a time and dropped before any `await`. Holding it across one would let a slow socket stop every request.
+
+**Channels for pages.** A `broadcast` channel gives each open page its own place in a shared queue of fixed size. A slow page falls off the back and is told to read the portfolio again. A `watch` channel holds only the newest exchange status.
+
+**Parity carries the account's kind.** A browser account is even and its bot's is the next number, so `owner` is `account & !1`.
+
+**The crate forbids unchecked arithmetic and floating point**, like the engine.
+
 ## The tests
 
 | File | What it checks |
@@ -642,6 +680,7 @@ For each number of clients and each rate it starts a fresh exchange on free port
 | `simulation.rs` in the same folder | The real bot code against the real engine in memory, with late replies: 30 minutes of steps, tight budgets, and the same seed twice |
 | `reconnect.rs` | A pretend exchange that hangs up, to see exactly what a bot sends when it returns |
 | `live.rs`, `load.rs` | Bots and the load test against the real program, including a kill and restart |
+| `bins/web/tests/suite/portfolio.rs`, `trading.rs`, `login.rs`, `keys.rs`, `security.rs`, `away.rs`, `units.rs`, `crash.rs` | The web service. [What they cover](testing.md#tests-for-the-web-service) |
 | `bins/bots/tests/check.rs` | The load test's log check on a log written by hand |
 | `benches/` in `crates/book`, `bins/replay` and `crates/sequencer` | How long the book, the replay path and an append take. See [benchmarks](benchmarks.md) |
 

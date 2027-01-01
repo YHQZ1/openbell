@@ -20,6 +20,10 @@ Terms are added as we build the part that needs them.
 
 **Market order.** "Fill me now, at whatever price is available."
 
+**Buy now.** Openbell's button for "I want it now". It is an IOC order with a limit a little above the best ask, so it trades at once, but never at a price far from what was on the screen. A market order has no such guard: in a thin book it can pay almost anything. Selling now is the same, just below the best bid.
+
+**Client order id.** A short label the sender puts on an order, which the exchange repeats back. Openbell uses it to recognise a click it has already carried out.
+
 **Day order.** Waits until the market closes, unless it trades or is cancelled first.
 
 **Immediate or cancel (IOC).** Trades what it can at once. The rest is cancelled and never waits.
@@ -56,9 +60,9 @@ The orders still waiting, for one stock:
 
 **Crossed.** The best bid is above the best ask. Someone offers to pay more than someone else is asking.
 
-While an exchange is matching orders, its own book should show neither, because those two orders would trade. It can happen when orders are collected without being matched, such as before an auction. Otherwise it points to a mistake in how we rebuilt the book.
+While an exchange is matching orders, its own book should show neither, because those two orders would trade. It can happen when orders are collected without being matched, such as before an auction or during a halt. Otherwise it points to a mistake in how we rebuilt the book.
 
-**Price level.** All the orders waiting at one price, in the order they arrived.
+**Price level.** All the orders waiting at one price, in the order the exchange accepted them.
 
 **Price-time priority.** The best price trades first. At the same price, whoever arrived first trades first. The first version of this project got this wrong.
 
@@ -87,6 +91,8 @@ While an exchange is matching orders, its own book should show neither, because 
 **Short selling.** Selling borrowed shares, hoping to buy them back for less.
 
 **Most orders never trade.** In the first 386,783 messages of one real day there were 70,132 new orders, 60,048 deletions and only 186 trades against visible orders. That was before normal trading hours, but it shows where the work is: adding and removing orders.
+
+**Portfolio.** What an account has: its cash, the shares of each stock, the orders still waiting and the trades made. Part of the cash and shares may be set aside for the waiting orders.
 
 ## How our bots trade
 

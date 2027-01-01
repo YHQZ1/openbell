@@ -21,13 +21,14 @@ Three promises, each of which has to be proven by a test before it is claimed he
 | Feature | State |
 |---|---|
 | ITCH 5.0 parser: all 23 message types recognised, the 11 that drive the book and its reference data decoded | Working |
-| Replay tool: rebuilds every stock's order book from a recorded file, reports anything that does not fit, checks that trades took the first order in line, and prints a hash of the final state | Working |
+| Replay tool: rebuilds every stock's order book from a recorded file, reports anything that does not fit, checks that trades took the first order in line, and prints a hash of the books | Working, on a [full day of 268,744,780 messages](docs/stage-1-replay.md#the-full-day) |
 | Order book for one stock: add, execute, cancel, delete, replace, best prices and depth | Working |
 | Trading terminal in the browser: order book, price chart, depth heatmap and recent trades | Working, on our own exchange, a recorded file or simulated data |
-| Market data service: sends the terminal our exchange's live feed, or plays a recorded file with pause, restart and 1x, 10x or 100x speed | Working. Recordings tried only on the quiet hour before the market opens |
+| Market data service: sends the terminal our exchange's live feed, or plays a recorded file with pause, restart and 1x, 10x or 100x speed | Working |
 | Exchange: takes orders over OUCH, saves each one before acting on it, matches them, moves cash and shares, and publishes an ITCH feed. After being killed it restarts from its log with the same state | Working on one machine |
 | Trading bots: market makers and takers that log in over OUCH and trade five invented stocks with each other | Working, on that exchange |
-| Login and trading for people, replication | Not built |
+| Web service: GitHub login, buying and selling, portfolios and keys for people's own bots | Built, without pages. Tested only against a pretend GitHub and a pretend exchange |
+| Pages for people, replication | Not built |
 
 Output from the first part of a real 2019 trading day:
 
@@ -40,8 +41,11 @@ decoded    386783 messages in 41.50ms, including decompression and book updates
 last time  04:07:55
 changes    149601 book changes, 9997 orders left
 priority   186 of 186 executions first in line (100.00%)
+           0 more at a better price than the order showed
+           0 others
 locked     0 changes left the best bid equal to the best ask
 crossed    0 changes left the best bid above the best ask
+stopped    0 changes left either while trading in the stock was stopped
 state      a1b139e64e762e7a
 warning    the file is cut off, so the day is incomplete
 ```

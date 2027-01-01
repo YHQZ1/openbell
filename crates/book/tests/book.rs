@@ -149,6 +149,27 @@ fn a_replaced_order_goes_to_the_back_and_keeps_its_side() {
 }
 
 #[test]
+fn regression_a_lower_order_number_goes_first_even_if_it_arrived_last() {
+    let mut book = book(&[
+        order(10, Side::Buy, 100, 10),
+        order(30, Side::Buy, 100, 30),
+        order(20, Side::Buy, 100, 20),
+        order(5, Side::Buy, 100, 5),
+        order(40, Side::Buy, 100, 40),
+    ]);
+    assert_eq!(ids(&book, Side::Buy), [5, 10, 20, 30, 40]);
+    assert_eq!(book.best_bid(), Some(level(100, 105)));
+    for (gone, left) in [
+        (20, &[5, 10, 30, 40][..]),
+        (5, &[10, 30, 40]),
+        (40, &[10, 30]),
+    ] {
+        book.delete(gone).unwrap();
+        assert_eq!(ids(&book, Side::Buy), left);
+    }
+}
+
+#[test]
 fn refused_changes_leave_the_book_as_it_was() {
     let orders = [order(1, Side::Buy, 100, 10), order(2, Side::Buy, 101, 20)];
     let mut book = book(&orders);
