@@ -383,7 +383,7 @@ fn an_order_still_waiting_at_midnight_is_dropped_and_the_day_goes_on() {
     asha.send(&buy(1));
     let accepted = asha.replies(1);
     assert!(
-        matches!(accepted[..], [Outbound::Accepted { .. }]),
+        matches!(accepted[..], [Outbound::Accepted { order, .. }] if order.user_ref == 1),
         "{accepted:?}"
     );
 }

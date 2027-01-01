@@ -348,7 +348,9 @@ fn a_disk_failure_at_any_step_of_the_change_of_day_loses_nobody() {
         let (stopped, ended) = channel();
         let address = server.door.unwrap();
         thread::spawn(move || stopped.send(server.wait()));
+        let waiting = Instant::now();
         let finished = loop {
+            assert!(waiting.elapsed() < PATIENCE, "step {step}: neither way");
             if ended.recv_timeout(Duration::from_millis(20)).is_ok() {
                 break false;
             }

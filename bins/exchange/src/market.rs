@@ -216,9 +216,6 @@ impl<D: Disk> Market<D> {
             );
             self.outbox.deliver(&self.book.today);
         }
-        if self.book.messages > 0 && expected.next().is_some() {
-            return Err(Error::SetupChanged);
-        }
         flush(&mut self.trace)
     }
 

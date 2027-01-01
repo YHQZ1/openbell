@@ -65,7 +65,6 @@ impl Watcher {
             self.days = board.days;
             self.find_again = true;
             self.samples = 0;
-            self.version = 0;
             if let Some((_, locate)) = &mut self.selected {
                 *locate = 0;
             }
