@@ -42,7 +42,11 @@ The orders still waiting, for one stock:
 
 **Depth.** How many shares are waiting at each price.
 
+**Price level.** All the orders waiting at one price, in the order they arrived.
+
 **Price-time priority.** The best price trades first. At the same price, whoever arrived first trades first. The first version of this project got this wrong.
+
+**Cancel and replace.** An order's owner can take it back, shrink it, or swap it for one with a new price or size. Shrinking keeps its place in line. Replacing sends it to the back, because otherwise a trader could hold a good place and change the terms later.
 
 ## Trades
 

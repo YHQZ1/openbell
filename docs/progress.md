@@ -4,15 +4,15 @@ Last updated: 1 January 2027
 
 **Now:** stage 1 of 5, [replay a real Nasdaq day](stage-1-replay.md).
 
-**Next:** the order book in `crates/book`. The [design](stage-1-replay.md#order-book-design-first-version) is written and waiting for the owner to approve it.
+**Next:** connect the [order book](code-guide.md#the-order-book) to the replay tool, with one book per stock, then add the state hash and priority check. This needs a short design first.
 
 ## Stage 1
 
 - [x] Workspace, quality checks and CI, passing on Linux
 - [x] ITCH 5.0 parser
 - [x] Replay tool that counts messages and reports bad ones
-- [ ] Order book
-- [ ] State hash and priority check
+- [x] Order book, tested against a slow version
+- [ ] Replay tool rebuilds every stock's book, with a state hash and priority check
 - [ ] Parser fuzzing
 - [ ] WebSocket service and live view
 - [ ] Full-day run, benchmarks and write-up
@@ -32,3 +32,5 @@ Last updated: 1 January 2027
 ## Log
 
 **1 January 2027.** Started Openbell to replace ESX. Built the parser and replay tool. On the first 386,783 messages of 30 July 2019, every message decoded and the counts matched a separate Python decoder. That slice ends at 04:07, before normal trading, and contains no `C` messages, so those are covered only by hand-built tests.
+
+**1 January 2027.** The owner approved the order book design and it was built in `crates/book`. The replay tool does not use it yet. As a one-off check, a throwaway program ran the slice through it: all 149,601 book changes were accepted, no bid was ever above an ask, and the 9,997 orders left at the end matched a separate Python version, including their order in line. That program was not kept, so the check becomes repeatable only when the replay tool uses the book.

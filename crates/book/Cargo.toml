@@ -1,0 +1,17 @@
+[package]
+name = "openbell-book"
+description = "The order book for one stock"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+openbell-protocol.workspace = true
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+proptest = "1.12.0"

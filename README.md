@@ -4,7 +4,7 @@
 
 Openbell is being built to take in orders, match buyers with sellers, publish every change, and keep running when machines fail. It uses the message formats Nasdaq publishes, so it can be tested against real market data.
 
-> **Status: stage 1 of 5.** Openbell can read Nasdaq's ITCH 5.0 market data. The order book is next. It cannot trade yet.
+> **Status: stage 1 of 5.** Openbell can read Nasdaq's ITCH 5.0 market data. It also has an order book, which the replay tool does not use yet. It cannot trade yet.
 
 [What works](#what-works-today) · [Quick start](#quick-start) · [Design](#design) · [Roadmap](#roadmap) · [Repository](#repository) · [Testing](#testing) · [Background](#background)
 
@@ -22,7 +22,8 @@ Three promises, each of which has to be proven by a test before it is claimed he
 |---|---|
 | ITCH 5.0 parser: all 23 message types recognised, the 11 that drive the book and its reference data decoded | Working |
 | Replay tool: reads a recorded file, counts messages, reports anything malformed | Working |
-| Order book, matching, order entry, replication, user interface | Not built |
+| Order book for one stock: add, execute, cancel, delete, replace, best prices and depth | Working as a library, not yet connected to the replay tool |
+| Matching, order entry, replication, user interface | Not built |
 
 Output from the first part of a real 2019 trading day:
 
@@ -56,7 +57,7 @@ The program exits with an error if the file is incomplete or any message fails t
 
 ## Design
 
-This is the target. Only the ITCH format exists so far.
+This is the target. Only the ITCH format and the order book exist so far.
 
 ```mermaid
 flowchart TD
@@ -97,6 +98,7 @@ More detail: [architecture](docs/architecture.md).
 
 ```
 crates/protocol/   wire formats, as a library
+crates/book/       order book for one stock, as a library
 bins/replay/       reads recorded market data
 scripts/check.sh   every quality check in one command
 docs/              design, plans and lessons
@@ -122,7 +124,7 @@ Folders are added when they have working code in them.
 ./scripts/check.sh
 ```
 
-This checks formatting, lints, dead code, unused and vulnerable dependencies and broken links in the docs, and runs all tests. See [CONTRIBUTING.md](CONTRIBUTING.md) to set up. The parser is also tested with random input to make sure it never crashes.
+This checks formatting, lints, dead code, unused and vulnerable dependencies and broken links in the docs, and runs all tests. See [CONTRIBUTING.md](CONTRIBUTING.md) to set up. The parser is also tested with random input to make sure it never crashes, and the order book is compared with a slow, simple version after every one of a series of random actions.
 
 ## Background
 
