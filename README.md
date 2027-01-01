@@ -173,7 +173,7 @@ Folders are added when they have working code in them.
 | [Architecture](docs/architecture.md) | How the whole exchange fits together |
 | [Stage 1](docs/stage-1-replay.md) | What is being built now |
 | [Stage 2](docs/stage-2-exchange.md) | Design of the exchange, being built |
-| [Stage 2, people](docs/stage-2-people.md) | Design for login and trading for people, not approved yet |
+| [Stage 2, people](docs/stage-2-people.md) | Design for login and trading for people, being built |
 | [Progress](docs/progress.md) | What is done, what is next and what is undecided |
 | [Code guide](docs/code-guide.md) | A walk through the code for people newer to Rust |
 | [Finance](docs/finance.md) | Trading terms in plain words |
