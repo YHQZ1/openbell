@@ -70,7 +70,7 @@ The longer reasoning for the biggest ones is in [decisions](decisions/README.md)
 | **Postgres only for accounts and ledger** | Good for queries, too slow for the trading path | Ledger runs slightly behind live trading |
 | **No Kubernetes** | It hides the CPU and network control we need | We script deployment ourselves |
 
-Whether to use an existing Raft library or write our own is decided in stage 3, after the simulator exists.
+We write Raft ourselves, and build the simulator first ([why](stage-3-unkillable.md#the-four-choices)).
 
 ## Repository layout
 
@@ -86,7 +86,7 @@ web/           terminal and control room
 deploy/  docs/
 ```
 
-In stage 2, `exchange` holds the gateway, sequencer and engine in one program. They become separate programs in stage 3, when there is more than one machine.
+In stage 2, `exchange` holds the gateway, sequencer and engine in one program. In stage 3 each of three machines runs that whole program. Stage 4 can split it if the numbers ask for it.
 
 ## Stages
 
