@@ -443,3 +443,41 @@ fn a_chosen_stock_that_is_gone_on_the_new_day_is_shown_empty() {
     assert!(trade_times(&messages).is_empty());
     assert!(update(&messages).bids.is_empty());
 }
+
+#[test]
+fn a_viewer_who_looks_before_the_new_day_arrives_still_gets_the_chosen_stock() {
+    let mut board = live();
+    let mut watcher = watching(&mut board, "MSFT", 0);
+    board.lost(ms(100));
+    board.new_day();
+    let between = watcher.messages(&mut board, ms(100));
+    assert!(trade_times(&between).is_empty());
+
+    board.joined(b"OB20270103", 2, ms(200));
+    hear(&mut board, 200, directory(1, FOUR, "MSFT"));
+    hear(&mut board, 200, add(1, FOUR, 1, b'B', 700, 1_999_900));
+    let messages = watcher.messages(&mut board, ms(200));
+    assert_eq!(feed_state(&messages), Some(FeedState::Live));
+    assert!(trade_times(&messages).is_empty());
+    assert_eq!(update(&messages).bids, [(1_999_900, 700)]);
+    let again = watcher.messages(&mut board, ms(201));
+    assert!(again.is_empty(), "{again:?}");
+}
+
+#[test]
+fn a_chosen_stock_listed_after_the_exchange_went_away_again_is_found() {
+    let mut board = live();
+    let mut watcher = watching(&mut board, "MSFT", 0);
+    board.new_day();
+    board.joined(b"OB20270103", 2, ms(100));
+    hear(&mut board, 100, directory(1, FOUR, "AAPL"));
+    board.lost(ms(150));
+    watcher.messages(&mut board, ms(150));
+
+    board.joined(b"OB20270103", 1, ms(200));
+    hear(&mut board, 200, directory(2, FOUR, "MSFT"));
+    hear(&mut board, 200, add(2, FOUR, 1, b'S', 300, 2_000_100));
+    let messages = watcher.messages(&mut board, ms(200));
+    assert!(trade_times(&messages).is_empty());
+    assert_eq!(update(&messages).asks, [(2_000_100, 300)]);
+}

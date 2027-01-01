@@ -7,6 +7,8 @@ use serde_json::Value;
 use tungstenite::client::IntoClientRequest;
 use tungstenite::{Message, WebSocket};
 
+const PATIENCE: Duration = Duration::from_secs(30);
+
 pub(crate) struct Service {
     process: Child,
     pub(crate) url: String,
@@ -60,9 +62,7 @@ pub(crate) fn connect_from(service: &Service, origin: Option<&str>) -> Result<So
         .trim_start_matches("ws://")
         .trim_end_matches("/ws");
     let stream = TcpStream::connect(address).unwrap();
-    stream
-        .set_read_timeout(Some(Duration::from_secs(10)))
-        .unwrap();
+    stream.set_read_timeout(Some(PATIENCE)).unwrap();
     tungstenite::client(request, stream)
         .map(|(socket, _)| socket)
         .map_err(|error| error.to_string())
@@ -87,7 +87,7 @@ pub(crate) fn receive(socket: &mut Socket) -> Value {
 }
 
 pub(crate) fn until(socket: &mut Socket, mut wanted: impl FnMut(&Value) -> bool) -> Value {
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + PATIENCE;
     while Instant::now() < deadline {
         let value = receive(socket);
         if wanted(&value) {

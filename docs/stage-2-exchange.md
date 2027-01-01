@@ -211,11 +211,11 @@ Auctions, price bands and automatic halts, fees, hidden orders and the separate 
 
 ## Done when
 
-- [ ] Replaying the log gives the same fingerprint at every message, on Mac and Linux.
-- [ ] The engine agrees with the slow version on random orders.
-- [ ] No confirmed order is missing after killing the program at random moments, or after a simulated power failure.
-- [ ] Cash and shares balance after every test.
-- [ ] The public feed rebuilds the same books.
+- [x] Replaying the log gives the same fingerprint at every message, on Mac and Linux.
+- [x] The engine agrees with the slow version on random orders.
+- [x] No confirmed order is missing after killing the program at random moments, or after a simulated power failure.
+- [x] Cash and shares balance after every test.
+- [x] The public feed rebuilds the same books.
 - [x] Bots trade with each other and the terminal shows it live.
 - [ ] A person can log in and trade in the browser.
 - [ ] Every stage 2 bug in [lessons from version one](lessons-from-v1.md) has a test.

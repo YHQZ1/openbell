@@ -69,12 +69,12 @@ impl Watcher {
                 *locate = 0;
             }
         }
-        if settled
-            && std::mem::take(&mut self.find_again)
-            && let Some((symbol, locate)) = &mut self.selected
-        {
-            *locate = board.symbols.get(symbol).copied().unwrap_or(0);
-            self.send_stock = true;
+        if settled && let Some((symbol, locate)) = &mut self.selected {
+            let found = board.symbols.get(symbol).copied().unwrap_or(0);
+            if std::mem::take(&mut self.find_again) || found != *locate {
+                *locate = found;
+                self.send_stock = true;
+            }
         }
         if settled && self.listings != board.listings {
             self.listings = board.listings;
