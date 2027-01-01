@@ -436,8 +436,9 @@ fn a_chosen_stock_that_is_gone_on_the_new_day_is_shown_empty() {
     let mut board = live();
     let mut watcher = watching(&mut board, "MSFT", 0);
     board.new_day();
-    board.joined(b"OB20270103", 1, ms(100));
+    board.joined(b"OB20270103", 2, ms(100));
     hear(&mut board, 100, directory(1, FOUR, "AAPL"));
+    hear(&mut board, 100, add(1, FOUR, 1, b'B', 700, 1_999_900));
     let messages = watcher.messages(&mut board, ms(100));
     assert!(trade_times(&messages).is_empty());
     assert!(update(&messages).bids.is_empty());

@@ -392,13 +392,18 @@ async fn a_trade_with_yourself_cancels_the_older_order() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_page_that_falls_behind_is_told_to_read_the_portfolio_again() {
+    const ORDERS: u32 = 6_000;
     let world = World::start().await;
     let asha = world.person(1, "asha").await;
-    let mut page = asha.listen();
+    let mut page = asha.listen_with_little_room().await;
     page.next().unwrap();
-    for number in 1..=20_000 {
-        let order = enter(number, "AAA", Side::Buy, 1, 1_000_000, TimeInForce::Day);
+    for number in 1..=ORDERS {
+        let order = enter(number, "AAA", Side::Buy, 1, 10_000, TimeInForce::Day);
         world.exchange.send(asha.account, order);
     }
+    asha.until_portfolio("every order, with the page not reading", |p| {
+        p["browser"]["orders"].as_array().unwrap().len() == ORDERS as usize
+    })
+    .await;
     page.until(|m| m["type"] == "refresh");
 }

@@ -6,7 +6,7 @@ use openbell_protocol::ouch::{ClOrdId, EnterOrder, Inbound, TimeInForce};
 use openbell_web::{Config, serve};
 use reqwest::{Client, Method, Response, redirect};
 use serde_json::{Value, json};
-use tokio::net::TcpListener;
+use tokio::net::{TcpListener, TcpSocket};
 use tokio::runtime::Runtime;
 use tungstenite::client::IntoClientRequest;
 use tungstenite::{Message, WebSocket};
@@ -368,6 +368,22 @@ impl Person {
 
     pub(crate) fn try_listen(&self, origin: &str, cookie: &str) -> Result<Page, u16> {
         let address = self.url.strip_prefix("http://").unwrap();
+        self.open_page(TcpStream::connect(address).unwrap(), origin, cookie)
+    }
+
+    pub(crate) async fn listen_with_little_room(&self) -> Page {
+        let address = self.url.strip_prefix("http://").unwrap();
+        let socket = TcpSocket::new_v4().unwrap();
+        socket.set_recv_buffer_size(4_096).unwrap();
+        let socket = socket.connect(address.parse().unwrap()).await.unwrap();
+        let socket = socket.into_std().unwrap();
+        socket.set_nonblocking(false).unwrap();
+        self.open_page(socket, &self.origin, &self.cookie)
+            .expect("the WebSocket opens")
+    }
+
+    fn open_page(&self, stream: TcpStream, origin: &str, cookie: &str) -> Result<Page, u16> {
+        let address = self.url.strip_prefix("http://").unwrap();
         let mut request = format!("ws://{address}/api/live")
             .into_client_request()
             .unwrap();
@@ -377,7 +393,6 @@ impl Person {
         request
             .headers_mut()
             .insert("cookie", cookie.parse().unwrap());
-        let stream = TcpStream::connect(address).unwrap();
         stream.set_read_timeout(Some(PATIENCE)).unwrap();
         match tungstenite::client(request, stream) {
             Ok((socket, _)) => Ok(Page { socket }),
