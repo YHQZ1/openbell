@@ -170,6 +170,17 @@ fn bad_input_is_an_error() {
             value: b'?'
         })
     );
+    let mut execution = vec![0; 36];
+    execution[0] = b'C';
+    execution[31] = b'?';
+    assert_eq!(
+        parse(&execution),
+        Err(ParseError::InvalidField {
+            kind: b'C',
+            field: "printable",
+            value: b'?'
+        })
+    );
 }
 
 #[test]

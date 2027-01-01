@@ -28,3 +28,25 @@ jobs:
       - run: rustup show
         working-directory: fuzz
       - run: ./scripts/fuzz.sh 30
+  coverage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      LLVM_PROFILE_FILE_NAME: openbell-%p%c.profraw
+      RUSTFLAGS: -C llvm-args=-runtime-counter-relocation
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup show
+      - run: rustup component add llvm-tools
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-llvm-cov@0.9.4
+      - run: cargo llvm-cov --workspace --locked --no-report
+      - shell: bash
+        run: |
+          {
+            echo '## Rust coverage'
+            echo '```'
+            cargo llvm-cov report --show-missing-lines
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
