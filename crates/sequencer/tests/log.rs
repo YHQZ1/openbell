@@ -899,3 +899,109 @@ fn opening_times_never_go_backwards() {
     let times: Vec<u64> = read_opening(&log).iter().map(|entry| entry.0).collect();
     assert_eq!(times, [5, 5]);
 }
+
+#[test]
+fn the_next_file_begins_after_a_number_and_takes_along_what_was_saved_beyond_it() {
+    let folder = folder();
+    let mut old = three_terms(&folder.path().join("one.log"));
+    let end = old.end();
+    let kept = batches(&old, 13);
+    let opening = vec![(25, b"opening".to_vec())];
+
+    let next = old
+        .next_file_on(
+            &OsDisk,
+            &folder.path().join("two.log"),
+            HEADER,
+            12,
+            &common::entries_of(&opening),
+        )
+        .unwrap();
+
+    assert_eq!(
+        next.previous(),
+        Mark {
+            term: 2,
+            number: 12
+        }
+    );
+    assert_eq!(next.end(), end);
+    assert_eq!(read_opening(&next), opening);
+    assert_eq!(batches(&next, 13), kept);
+    drop(next);
+    let reopened = Log::open(&folder.path().join("two.log"), HEADER).unwrap();
+    assert_eq!(
+        reopened.previous(),
+        Mark {
+            term: 2,
+            number: 12
+        }
+    );
+    assert_eq!(batches(&reopened, 13), kept);
+    assert_eq!(reopened.discarded_bytes(), 0);
+    assert_eq!(old.end(), end);
+    old.append(
+        4,
+        &[Entry {
+            time: 90,
+            bytes: b"old goes on",
+        }],
+    )
+    .unwrap();
+}
+
+#[test]
+fn a_next_file_after_the_last_message_is_empty_and_carries_on_the_numbers() {
+    let folder = folder();
+    let old = three_terms(&folder.path().join("one.log"));
+    let end = old.end();
+
+    let mut next = old
+        .next_file_on(
+            &OsDisk,
+            &folder.path().join("two.log"),
+            HEADER,
+            end.number,
+            &[],
+        )
+        .unwrap();
+
+    assert_eq!(next.previous(), end);
+    assert_eq!(next.end(), end);
+    let stamps = next
+        .append(
+            end.term,
+            &[Entry {
+                time: 100,
+                bytes: b"first",
+            }],
+        )
+        .unwrap();
+    assert_eq!(stamps[0].number, end.number + 1);
+}
+
+#[test]
+fn a_next_file_cannot_begin_inside_a_batch_or_after_the_end() {
+    let folder = folder();
+    let old = three_terms(&folder.path().join("one.log"));
+    let path = folder.path().join("two.log");
+
+    for after in [11, old.end().number + 1, u64::MAX] {
+        let refused = old.next_file_on(&OsDisk, &path, HEADER, after, &[]);
+        assert!(matches!(refused, Err(Error::NotABatchStart)), "{after}");
+    }
+    assert!(!path.exists());
+}
+
+#[test]
+fn a_next_file_whose_opening_is_later_than_what_it_carries_is_not_made() {
+    let folder = folder();
+    let old = three_terms(&folder.path().join("one.log"));
+    let path = folder.path().join("two.log");
+    let opening = vec![(u64::MAX, b"late".to_vec())];
+
+    let refused = old.next_file_on(&OsDisk, &path, HEADER, 12, &common::entries_of(&opening));
+
+    assert!(matches!(refused, Err(Error::TimeWentBack)));
+    assert!(!path.exists());
+}
