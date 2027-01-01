@@ -1,6 +1,6 @@
 # Stage 2, second part: people
 
-**Status:** waiting for the owner's approval. Nothing here is built.
+**Status:** approved by the owner on 1 January 2027, with all four choices as recommended. Being built.
 
 Bots already trade on [our exchange](stage-2-exchange.md), and anyone running it can watch. This part lets a person log in, trade with play money, and connect a bot of their own.
 
@@ -69,16 +69,46 @@ Today every account is written in a config file before the exchange starts, so n
 - Each person can send 10 orders a second from the browser. At most 1,000 people can join until we have measured more.
 - A bot key is shown once, and can be replaced or switched off.
 
-## Choices for the owner
+## Choices made
 
 1. **What happens at midnight?** Each trading day has its own log, and a new log starts from the config file. As things stand, everyone's money would reset every day.
-   **Recommended: carry it over.** At midnight UTC the market closes and waiting orders are cancelled. The new log begins with yesterday's closing cash and shares. The other way is a fresh $100,000 each day, which is simpler and works like a daily contest.
+   **People's accounts carry over.** At midnight UTC the market closes and waiting orders are cancelled. The new log begins with each person's closing cash and shares. The bots in the config file start each day from the config again, so the market makers never run out of stock to sell.
 2. **Does your bot share your money?**
-   **Recommended: no.** Each account numbers its orders upwards, so a bot and a browser using one account would trip over each other. Each person gets one account for the browser and one for a bot, each with its own $100,000. The portfolio page shows both.
+   **No.** Each account numbers its orders upwards, so a bot and a browser using one account would trip over each other. Each person gets one account for the browser and one for a bot, each with its own $100,000. The portfolio page shows both.
 3. **How do people log in?**
-   **Recommended: GitHub only.** The people likely to try this have it. Google can be added later.
+   **GitHub only.** The people likely to try this have it. Google can be added later.
 4. **Where does it run?**
-   **Recommended: only on your machine for now.** A public site costs money and needs encryption in front of the bots' port, because OUCH sends keys as plain text. That gets its own decision once this works.
+   **Only on the owner's machine for now.** A public site costs money and needs encryption in front of the bots' port, because OUCH sends keys as plain text. That gets its own decision once this works.
+
+## How the two programs talk
+
+Agreed before building, so that both sides can be built at once.
+
+**The private door** is a third port, 7902, using SoupBinTCP like the other two. Its username and password come from the config file, as `door`. Without that entry there is no door. One connection at a time. The messages are in [`door.rs`](../crates/protocol/src/door.rs):
+
+| The service sends | Meaning |
+|---|---|
+| `Join` | Open this account with this much cash |
+| `Order` | An OUCH message from this account |
+| `Key` | This account's bot key is valid. Carries its hash. Replaces any earlier key |
+| `KeyOff` | This account has no valid key. Its bot is disconnected, and its waiting orders stay |
+| `KeysReady` | The list is complete. Bots can log in from here on |
+
+| The exchange sends | Meaning |
+|---|---|
+| `Joined` | The account exists, with this much cash |
+| `Holds` | It also starts with these shares. Sent on a new day |
+| `JoinRefused` | That account was already open |
+| `Order` | An OUCH reply for this account, whether the order came through the door or from a bot |
+
+- Everything the exchange sends is one numbered stream, and starts from 1 each day. Reading it from the start gives every person's money, shares and orders.
+- On a new day it begins with `Joined` and `Holds` for everyone.
+- **Account numbers:** the config file uses 1 to 999, and the door 1,000 to 999,999. The door is closed on a request for any other account.
+- **Cash** is in ten-thousandths of a dollar, as in the engine.
+- **A bot logs in** on the normal order port. Its username is its account number. Its key is 10 random letters and digits, all that SoupBinTCP has room for. The hash is SHA-256 of the key in capitals.
+- After the service connects, the previous list of keys stays valid until `KeysReady`. A list is never mixed with an older one.
+
+Ten characters is short for a secret. Guessing one through the login is hopeless, but someone who stole the database could work keys out from their hashes in days. That is acceptable for play money on one machine, and has to be looked at again before hosting.
 
 ## Build order
 

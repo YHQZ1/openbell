@@ -4,7 +4,7 @@ Last updated: 1 January 2027
 
 **Now:** stage 2 of 5, [a working exchange](stage-2-exchange.md). Stage 1 is finished except for the full-day run.
 
-**Next:** a full-day run once the data has downloaded. In stage 2: the [design for people](stage-2-people.md) waits for the owner's approval. Do not build it before then.
+**Next:** a full-day run once the data has downloaded. In stage 2: building the [part for people](stage-2-people.md), starting with the exchange's private door and the login service.
 
 ## Stage 1
 
