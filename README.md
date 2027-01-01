@@ -1,0 +1,131 @@
+# Openbell
+
+**A Nasdaq-style stock exchange core, built from scratch in Rust.**
+
+Openbell is being built to take in orders, match buyers with sellers, publish every change, and keep running when machines fail. It uses the message formats Nasdaq publishes, so it can be tested against real market data.
+
+> **Status: stage 1 of 5.** Openbell can read Nasdaq's ITCH 5.0 market data. The order book is next. It cannot trade yet.
+
+[What works](#what-works-today) · [Quick start](#quick-start) · [Design](#design) · [Roadmap](#roadmap) · [Repository](#repository) · [Testing](#testing) · [Background](#background)
+
+## The goal
+
+Three promises, each of which has to be proven by a test before it is claimed here:
+
+1. An acknowledged order is never lost.
+2. No trade happens twice.
+3. Every replica that reads the same messages reaches exactly the same state.
+
+## What works today
+
+| Feature | State |
+|---|---|
+| ITCH 5.0 parser: all 23 message types recognised, the 11 that drive the book and its reference data decoded | Working |
+| Replay tool: reads a recorded file, counts messages, reports anything malformed | Working |
+| Order book, matching, order entry, replication, user interface | Not built |
+
+Output from the first part of a real 2019 trading day:
+
+```
+A         70105
+D         60048
+E           186
+...
+decoded    386783 messages in 50.21ms, including decompression
+last time  04:07:55
+warning    the file is cut off, so the day is incomplete
+```
+
+`A` is a new order, `D` is a deleted one and `E` is a trade. Most orders never trade, so an order book has to be fastest at adding and removing. The timing is from one run on a laptop and is not a benchmark.
+
+## Quick start
+
+You need [Rust](https://rustup.rs). The right version is picked up from `rust-toolchain.toml`.
+
+```bash
+cargo test --workspace
+```
+
+To replay real data, download a sample file first. It is several gigabytes, and [data/README.md](data/README.md) has the command.
+
+```bash
+cargo run --release -p openbell-replay -- data/12302019.NASDAQ_ITCH50.gz
+```
+
+The program exits with an error if the file is incomplete or any message fails to decode.
+
+## Design
+
+This is the target. Only the ITCH format exists so far.
+
+```mermaid
+flowchart TD
+    T[Traders and bots] -->|OUCH| G[Order gateways]
+    G --> S[Sequencer<br/>3 replicas, one leader]
+    S --> E1[Matching engine<br/>primary]
+    S --> E2[Matching engine<br/>standby]
+    E1 --> M[Market data]
+    M -->|ITCH| F[Feed subscribers]
+    M -->|WebSocket| W[Live terminal]
+    E1 --> L[Ledger]
+    E1 --> V[Surveillance]
+```
+
+**The central idea:** the sequencer gives every order the next number, and everything else reads that one numbered stream. Programs that start empty, read the same stream and contain no randomness end up identical. Standby engines, crash recovery and replay all follow from that.
+
+| Choice | Reason |
+|---|---|
+| Rust | No garbage collector pauses |
+| Single-threaded matching | Same input, same result, with no locks |
+| Integer prices and checked arithmetic | No rounding, no silent overflow |
+| Our own replicated log | Order and replay without a separate message broker |
+| Nasdaq's public formats | A real specification and real data to test against |
+
+More detail: [architecture](docs/architecture.md).
+
+## Roadmap
+
+| Stage | Result | Done when |
+|---|---|---|
+| **1. Replay** (now) | A real Nasdaq day in a live terminal | The book rebuilds with no errors |
+| **2. Exchange** | Bots trade with each other | Replaying the log gives an identical state |
+| **3. Unkillable** | The leader can die under full load | Thousands of simulated crashes lose nothing |
+| **4. Fast and big** | Published latency figures | Anyone can rerun the benchmark |
+| **5. Full venue** | Auctions, surveillance, ledger | The ledger balances after every chaos run |
+
+## Repository
+
+```
+crates/protocol/   wire formats, as a library
+bins/replay/       reads recorded market data
+scripts/check.sh   every quality check in one command
+docs/              design, plans and lessons
+data/              market data, never committed
+```
+
+Folders are added when they have working code in them.
+
+| Document | What it covers |
+|---|---|
+| [Architecture](docs/architecture.md) | How the whole exchange fits together |
+| [Stage 1](docs/stage-1-replay.md) | What is being built now, with a finance primer for newcomers |
+| [Testing](docs/testing.md) | Quality rules and every kind of test |
+| [Lessons from version one](docs/lessons-from-v1.md) | The bugs that shaped this design |
+
+## Testing
+
+```bash
+./scripts/check.sh
+```
+
+This checks formatting, lints, dead code, unused and vulnerable dependencies, and runs all tests. The parser is also tested with random input to make sure it never crashes.
+
+## Background
+
+Openbell replaces an earlier exchange of mine, built in Go as eight services. An audit showed it could match at the wrong price, trade cancelled orders and charge a buyer twice. Most of those bugs came from splitting one transaction across services, which is why Openbell starts from a single ordered stream. [The full list](docs/lessons-from-v1.md) is used as a set of tests to pass.
+
+## Limits
+
+- Openbell is a learning and engineering project. It is not a licensed exchange and handles no real money.
+- It is not connected to or endorsed by Nasdaq. Nasdaq is a trademark of Nasdaq, Inc.
+- Nasdaq's sample data is not included or redistributed.

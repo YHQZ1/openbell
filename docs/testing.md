@@ -1,0 +1,51 @@
+# Quality rules and testing
+
+## Rules
+
+Run this before every commit. CI runs the same script.
+
+```bash
+./scripts/check.sh
+```
+
+It needs two tools, installed once:
+
+```bash
+cargo install --locked cargo-machete@0.9.1 cargo-deny@0.22.3
+```
+
+| Rule | Enforced by |
+|---|---|
+| Formatted | `cargo fmt` |
+| No comments in Rust code | A search in the script |
+| No lint warnings, no dead code | `clippy` with warnings as errors |
+| No unused dependencies | `cargo-machete` |
+| No known vulnerabilities, withdrawn versions or unexpected licences | `cargo-deny` |
+| Dependencies stay up to date | Dependabot, weekly |
+| All tests pass | `cargo test` |
+
+**One gap:** the compiler cannot tell when a *public* function is unused, because another crate might call it. We check for that in review.
+
+**No comments means names and types carry the meaning.** Reasons and design choices go in `docs/`.
+
+## Kinds of tests
+
+A test is added together with the code it covers, never as an empty placeholder.
+
+| Kind | Question it answers | Where it lives | Now | Next |
+|---|---|---|---|---|
+| **Unit** | Does this small piece work? | Beside the code | Framing | Order book, stage 1 |
+| **Integration** | Does a crate or program work from the outside? | `tests/` in each crate | Parser, replay program | Every new crate |
+| **Property** | Does it hold for any input? | `tests/`, with `proptest` | Parser never panics | Book matches a simple, slow version, stage 1 |
+| **Fuzz** | Can hostile input break it? | `fuzz/` | None | Parsers, stage 1 |
+| **Regression** | Did an old bug return? | Beside the related tests | None | Every bug we fix, plus each bug in [lessons-from-v1](lessons-from-v1.md) |
+| **Replay** | Same input, same result? | `tests/` | None | State hash, stage 1 |
+| **End-to-end** | Does an order travel through the whole system? | `tests/` at the root | None | Stage 2 |
+| **Load** | How does it behave under heavy traffic? | `bins/bots`, `benches/` | None | Book benchmark in stage 1, full load in stage 2 |
+| **Crash and chaos** | Is anything lost when machines fail? | `crates/sim`, `tests/` | None | Stage 3 |
+
+## When a bug is found
+
+1. Write a test that fails because of it.
+2. Fix it.
+3. Keep the test.
