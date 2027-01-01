@@ -1,0 +1,11 @@
+[package]
+name = "openbell-raft"
+description = "The rules of the replicated log: who leads, and what to save, send and commit"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true

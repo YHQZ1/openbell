@@ -79,7 +79,8 @@ crates/
   protocol/    ITCH, OUCH, SoupBinTCP, MoldUDP64
   book/        order book
   engine/      matching and risk
-  sequencer/   numbering, log, replication
+  sequencer/   numbering, log
+  raft/        who leads and what is committed
   sim/         deterministic crash simulator
 bins/          replay, marketdata, exchange, ledger
 web/           terminal and control room
