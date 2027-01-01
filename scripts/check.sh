@@ -36,4 +36,7 @@ cargo deny --log-level error check
 step "tests"
 cargo test --workspace --all-features --locked
 
+step "benchmarks run once, without measuring"
+cargo test --workspace --bench '*' --all-features --locked
+
 printf '\nall checks passed\n'

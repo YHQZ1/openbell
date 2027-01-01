@@ -141,5 +141,8 @@ It counts messages that fail to parse or do not fit a book and carries on, then 
 | `crates/book/tests/matches_slow_book.rs` | Random actions give the same result as a slow book that keeps a plain list |
 | `bins/replay/tests/market.rs` | Hand-built messages through each rule, and the state hash, including one pinned value |
 | `bins/replay/tests/replay.rs` | The real program, run on small files it creates |
+| `benches/` in `crates/book` and `bins/replay` | How long the book and the replay path take. See [benchmarks](benchmarks.md) |
+
+The two benchmark files share a small random number generator, `benches/common/random.rs` in `crates/book`, so that every run builds the same input. `iter_custom` lets a benchmark time only the part it cares about and put the book back afterwards.
 
 `proptest!` runs a test many times with random input. If one fails, it searches for the smallest input that still fails and prints that.
