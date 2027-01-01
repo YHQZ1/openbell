@@ -3,7 +3,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 use crate::github::CLIENT_ID;
-use crate::harness::{Person, World, read, set_cookie, value_of};
+use crate::harness::{Person, World, set_cookie, value_of};
 
 const GRAND: u64 = 1_000_000_000;
 
@@ -35,7 +35,7 @@ async fn start_login(world: &World, person: &Person) -> Started {
     }
 }
 
-async fn finish(person: &Person, url: &str, cookie: &str) -> (u16, Value, Option<String>) {
+async fn finish(person: &Person, url: &str, cookie: &str) -> (String, Option<String>) {
     let response = person
         .client
         .get(url)
@@ -43,9 +43,15 @@ async fn finish(person: &Person, url: &str, cookie: &str) -> (u16, Value, Option
         .send()
         .await
         .unwrap();
+    assert_eq!(response.status(), 303);
     let session = set_cookie(&response, "openbell_session");
-    let (status, body) = read(response).await;
-    (status, body, session)
+    let page = response.headers()["location"].to_str().unwrap();
+    let page = page.strip_prefix(&person.origin).unwrap().to_owned();
+    (page, session)
+}
+
+fn not_logged_in(why: &str) -> (String, Option<String>) {
+    (format!("/login-failed?why={why}"), None)
 }
 
 fn nobody_joined(world: &World) {
@@ -181,22 +187,19 @@ async fn a_wrong_missing_or_reused_state_logs_nobody_in() {
         (one.callback.as_str(), two.cookie.as_str()),
         (made_up.as_str(), "openbell_login=made-up"),
     ] {
-        let (status, body, session) = finish(&asha, url, cookie).await;
-        assert_eq!(status, 400, "{url} with {cookie}: {body}");
-        assert_eq!(body["error"], "login_failed");
-        assert_eq!(session, None);
+        let end = finish(&asha, url, cookie).await;
+        assert_eq!(end, not_logged_in("login_failed"), "{url} with {cookie}");
     }
     nobody_joined(&world);
 
-    let (status, _, session) = finish(&asha, &one.callback, &one.cookie).await;
-    assert_eq!(status, 303);
+    let (page, session) = finish(&asha, &one.callback, &one.cookie).await;
+    assert_eq!(page, "/");
     assert!(session.is_some());
     let back = asha.client.get(&one.github).send().await.unwrap();
     let fresh_code = back.headers()["location"].to_str().unwrap();
     assert_ne!(fresh_code, one.callback);
-    let (status, body, session) = finish(&asha, fresh_code, &one.cookie).await;
-    assert_eq!(status, 400, "{body}");
-    assert_eq!(session, None);
+    let end = finish(&asha, fresh_code, &one.cookie).await;
+    assert_eq!(end, not_logged_in("login_failed"));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -208,8 +211,8 @@ async fn a_refusal_or_a_bad_code_logs_nobody_in() {
     world.github.refuse(true);
     let refused = start_login(&world, &asha).await;
     assert!(refused.callback.contains("error=access_denied"));
-    let (status, body, session) = finish(&asha, &refused.callback, &refused.cookie).await;
-    assert_eq!((status, session), (400, None), "{body}");
+    let end = finish(&asha, &refused.callback, &refused.cookie).await;
+    assert_eq!(end, not_logged_in("login_failed"));
 
     world.github.refuse(false);
     let started = start_login(&world, &asha).await;
@@ -217,10 +220,20 @@ async fn a_refusal_or_a_bad_code_logs_nobody_in() {
         "{}/auth/callback?code=code-99&state={}",
         world.url, started.state
     );
-    let (status, body, session) = finish(&asha, &bad, &started.cookie).await;
-    assert_eq!((status, session), (400, None), "{body}");
-    assert_eq!(body["error"], "login_failed");
+    let end = finish(&asha, &bad, &started.cookie).await;
+    assert_eq!(end, not_logged_in("login_failed"));
     nobody_joined(&world);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_login_the_database_cannot_save_ends_on_a_page() {
+    let world = World::start().await;
+    world.github.next_user(42, "asha");
+    let asha = Person::new(&world.url, &world.origin());
+    let started = start_login(&world, &asha).await;
+    world.database.query("ALTER TABLE logins RENAME TO moved");
+    let end = finish(&asha, &started.callback, &started.cookie).await;
+    assert_eq!(end, not_logged_in("broken"));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -238,8 +251,8 @@ async fn one_browser_cannot_use_the_code_started_by_another() {
         "{}/auth/callback?code={code}&state={}",
         world.url, own.state
     );
-    let (status, body, session) = finish(&victim, &swapped, &own.cookie).await;
-    assert_eq!((status, session), (400, None), "{body}");
+    let end = finish(&victim, &swapped, &own.cookie).await;
+    assert_eq!(end, not_logged_in("login_failed"));
     nobody_joined(&world);
 }
 
@@ -301,9 +314,8 @@ async fn no_more_than_a_thousand_people_can_join() {
     world.github.next_user(3, "late");
     let late = Person::new(&world.url, &world.origin());
     let started = start_login(&world, &late).await;
-    let (status, body, session) = finish(&late, &started.callback, &started.cookie).await;
-    assert_eq!((status, session), (403, None), "{body}");
-    assert_eq!(body["error"], "full");
+    let end = finish(&late, &started.callback, &started.cookie).await;
+    assert_eq!(end, not_logged_in("full"));
     assert_eq!(world.database.query("SELECT count(*) FROM people"), "1000");
     assert_eq!(world.person(1, "early").await.account, early.account);
 }
@@ -344,8 +356,8 @@ async fn one_person_finishing_many_logins_at_once_gets_one_account() {
         })
         .collect();
     for login in finishing {
-        let (status, body, session) = login.await.unwrap();
-        assert_eq!(status, 303, "{body}");
+        let (page, session) = login.await.unwrap();
+        assert_eq!(page, "/");
         assert!(session.is_some());
     }
     assert_eq!(world.database.query("SELECT count(*) FROM people"), "1");

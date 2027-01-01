@@ -1,7 +1,8 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { MarketSource, MarketState } from '../market/types';
-import { App } from './App';
+import { Terminal } from './Terminal';
+import { testDesk } from '../account/testKit';
 
 const started: MarketState = {
   connection: 'live',
@@ -33,7 +34,7 @@ function render(changes: Partial<MarketState> = {}, kind: MarketSource['kind'] =
     setSpeed: nothing,
     restart: nothing,
   };
-  return parse(renderToStaticMarkup(<App source={source} />));
+  return parse(renderToStaticMarkup(<Terminal desk={testDesk().desk} source={source} />));
 }
 
 function parse(markup: string) {
@@ -123,7 +124,7 @@ describe('the screen on our own exchange', () => {
     expect(text).toContain('Openbell exchange');
     expect(text).toContain('Live');
     expect(text).toContain('UTC');
-    expect(text).toContain('invented stock');
+    expect(text).toContain('made-up company');
     expect(text).not.toContain('Nasdaq');
     expect(text).not.toContain('Simulated');
     expect(text).not.toContain('New York');

@@ -4,7 +4,7 @@ Last updated: 2 January 2027
 
 **Now:** stage 2 of 5, [a working exchange](stage-2-exchange.md). Stage 1 is finished.
 
-**Next:** building the [part for people](stage-2-people.md), now the pages. The exchange's private door and the login service are built.
+**Next:** the owner tries the [pages](pages.md) with a real GitHub login, the last step of stage 2. Then the design of stage 3.
 
 ## Stage 1
 
@@ -76,3 +76,5 @@ Last updated: 2 January 2027
 **2 January 2027.** Built `bins/web`, the [web service](web-service.md) that logs people in and trades for them. It has no pages yet, and has met only a pretend GitHub and a pretend exchange. Its author planted 48 bugs. Review planted 24 more and nine got past the tests: one showed a line that was not needed, now removed, and new tests catch the other eight.
 
 **2 January 2027.** The exchange changes day by itself at midnight UTC, and people keep their money and shares. Its [private door](stage-2-people.md#how-the-two-programs-talk) lets the web service open accounts, trade for people and hand over bot keys. The web service and the exchange now run together in tests: kills, a bot with its own key, and a midnight. GitHub is still a pretend one. Review planted bugs in this part too: three got past the tests, and new tests now cover all three.
+
+**2 January 2027.** Built the [pages for people](pages.md) in the look the owner chose: dark only, with a logo of two interlocking lines. In headless Chrome, against the real exchange, bots and web service and a pretend GitHub, a person logged in, bought, sold, placed and cancelled orders, and traded through a bot with a key. With an order on its way, the exchange and the web service were each killed, and each order was carried out once. Across a real midnight the page kept the same cash and shares and dropped the waiting order. Review found the portfolio laid out wrongly on a wide screen, which no test could see; a test now guards the cause. Of 64 planted bugs, 17 got past the tests at first. One changed nothing and one showed a check that was not needed, which was removed. The other 15 are now caught. Not yet tried: a real GitHub login, Safari, Firefox, a real phone or a screen reader.

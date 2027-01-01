@@ -76,14 +76,14 @@ describe('price chart', () => {
     const end = named('lineTo').at(-1)?.args[1];
     const label = named('fillText').find(({ args }) => args[0] === '1.05');
     expect(label?.args[2]).toBe(end);
-    expect(named('fillRect').some(({ fill }) => fill === COLORS.accent)).toBe(true);
+    expect(named('fillRect').some(({ fill }) => fill === COLORS.text)).toBe(true);
   });
 
   it('has no price label before the first trade', () => {
     const { context, named } = recorder();
     drawPrice(context, scene({ samples: [sample(1_000, undefined)] }));
     expect(named('lineTo')).toEqual([]);
-    expect(named('fillRect').some(({ fill }) => fill === COLORS.accent)).toBe(false);
+    expect(named('fillRect').some(({ fill }) => fill === COLORS.text)).toBe(false);
   });
 
   it('draws a crosshair under the pointer', () => {

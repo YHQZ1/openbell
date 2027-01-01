@@ -40,3 +40,7 @@ export function formatClock(msSinceMidnight: number, withSeconds = true): string
 export function formatDate(isoDate: string): string {
   return dates.format(new Date(`${isoDate}T00:00:00Z`));
 }
+
+export function formatMoney(units: number): string {
+  return `$${formatPrice(units)}`;
+}

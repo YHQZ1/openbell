@@ -15,7 +15,7 @@ export function timeZone(kind: MarketSource['kind']): string {
 
 export function nameText(kind: MarketSource['kind'], symbol: string | undefined): string {
   if (symbol === undefined) return '';
-  return kind === 'live' ? 'invented stock' : 'no name in file';
+  return kind === 'live' ? 'made-up company' : 'no name in file';
 }
 
 export function dateText(date: string | undefined): string {

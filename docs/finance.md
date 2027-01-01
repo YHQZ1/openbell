@@ -94,6 +94,8 @@ While an exchange is matching orders, its own book should show neither, because 
 
 **Portfolio.** What an account has: its cash, the shares of each stock, the orders still waiting and the trades made. Part of the cash and shares may be set aside for the waiting orders.
 
+**Worth.** The cash plus every share counted at its latest price. It moves as prices move, even when you do nothing. Selling everything might bring less, because there may not be enough buyers at that price.
+
 ## How our bots trade
 
 **Quote.** A price someone is offering to trade at. To "quote both sides" is to keep a bid and an ask waiting at the same time.

@@ -1,6 +1,6 @@
 # The web service
 
-`bins/web` logs people in with GitHub and trades for them. It is the backend only: there are no pages for it yet. What it is for is in the [design](stage-2-people.md).
+`bins/web` logs people in with GitHub and trades for them. Its [pages](pages.md) are in `web/`. What it is for is in the [design](stage-2-people.md).
 
 It talks to the exchange through the [private door](stage-2-people.md#how-the-two-programs-talk). Most of its tests use a pretend exchange that runs the real matching engine, because it can be made to fail at exact moments. `real.rs` uses the real one. GitHub is always a pretend one, so a real login has not been tried yet.
 
@@ -41,7 +41,7 @@ Every request except the two under `/auth` that start a login needs the session 
 | Route | What it does |
 |---|---|
 | `GET /auth/login` | Starts a login |
-| `GET /auth/callback` | Finishes it, then sends the browser to `/` |
+| `GET /auth/callback` | Finishes it, then sends the browser to `/`, or to `/login-failed?why=` with `login_failed`, `full` or `broken` |
 | `POST /auth/logout` | Ends this session and closes its pages |
 | `GET /api/me` | `{username, exchange, day, browser_account, bot_account, key}`. `exchange` is `away`, `catching_up` or `ready`. `key` says whether a bot key is on |
 | `GET /api/portfolio` | `{exchange, day, browser, bot}`, each account as below, or `null` |
@@ -90,10 +90,8 @@ Errors are `{"error": code, "message": words}`:
 | Code | Status | Meaning |
 |---|---|---|
 | `bad_request` | 400 | The request is malformed |
-| `login_failed` | 400 | The login did not finish |
 | `not_logged_in` | 401 | No session, or it has expired |
 | `other_origin` | 403 | Not sent from our own pages |
-| `full` | 403 | 1,000 people have joined |
 | `unknown` | 404 | No such stock |
 | `nobody_to_trade_with` | 409 | A `now` order with an empty other side. Nothing was sent |
 | `old_day` | 409 | Meant for an earlier trading day. Nothing was sent |
