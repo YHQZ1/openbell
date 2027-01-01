@@ -101,10 +101,14 @@ async fn every_connection_gets_the_missing_accounts_then_all_keys_then_keys_read
     let cleo = world.person(3, "cleo").await;
     let asha_key = make(&asha).await;
     let ben_key = make(&ben).await;
-    make(&cleo).await;
-    assert_eq!(cleo.request(Method::DELETE, "/api/key", None).await.0, 204);
+    let cleo_key = make(&cleo).await;
     eventually("all are there", async || {
-        world.exchange.lets_in(ben.account + 1, &ben_key)
+        world.exchange.lets_in(cleo.account + 1, &cleo_key)
+    })
+    .await;
+    assert_eq!(cleo.request(Method::DELETE, "/api/key", None).await.0, 204);
+    eventually("the key is off", async || {
+        !world.exchange.lets_in(cleo.account + 1, &cleo_key)
     })
     .await;
 
