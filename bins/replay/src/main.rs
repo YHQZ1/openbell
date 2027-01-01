@@ -10,6 +10,8 @@ use openbell_protocol::frame::FrameReader;
 use openbell_protocol::itch;
 use openbell_replay::{Market, Place};
 
+const NANOS_PER_HOUR: u64 = 3_600_000_000_000;
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let [path] = args.as_slice() else {
@@ -32,7 +34,7 @@ fn run(path: &str) -> io::Result<bool> {
 
     let mut counts = [0u64; 256];
     let mut errors: BTreeMap<String, u64> = BTreeMap::new();
-    let mut last_time = 0;
+    let mut last_time = None;
     let mut market = Market::default();
     let start = Instant::now();
 
@@ -46,7 +48,11 @@ fn run(path: &str) -> io::Result<bool> {
         match itch::parse(frame) {
             Ok(message) => {
                 counts[usize::from(frame[0])] += 1;
-                last_time = message.timestamp;
+                let hour = message.timestamp / NANOS_PER_HOUR;
+                if last_time.is_some_and(|last| last / NANOS_PER_HOUR < hour) {
+                    println!("at {hour:02}:00   state {:016x}", market.fingerprint());
+                }
+                last_time = Some(message.timestamp);
                 market.apply(&message);
             }
             Err(e) => *errors.entry(e.to_string()).or_default() += 1,
@@ -61,7 +67,10 @@ fn run(path: &str) -> io::Result<bool> {
     println!(
         "decoded    {total} messages in {elapsed:.2?}, including decompression and book updates"
     );
-    println!("last time  {}", clock(Duration::from_nanos(last_time)));
+    println!(
+        "last time  {}",
+        clock(Duration::from_nanos(last_time.unwrap_or_default()))
+    );
     for (error, count) in &errors {
         println!("failed     {count} x {error}");
     }
@@ -80,14 +89,22 @@ fn report(market: &Market) {
         market.orders().count()
     );
 
-    let first_in_line = stats.executions - stats.out_of_turn.count;
+    let first_in_line = stats.executions - stats.better_than_shown - stats.out_of_turn.count;
     let share = (first_in_line * 10_000)
         .checked_div(stats.executions)
         .map_or_else(String::new, |p| format!(" ({}.{:02}%)", p / 100, p % 100));
     println!(
-        "priority   {first_in_line} of {} executions first in line{share}{}",
-        stats.executions,
-        example(market, "exception", stats.out_of_turn.first)
+        "priority   {first_in_line} of {} executions first in line{share}",
+        stats.executions
+    );
+    println!(
+        "           {} more at a better price than the order showed",
+        stats.better_than_shown
+    );
+    println!(
+        "           {} others{}",
+        stats.out_of_turn.count,
+        example(market, "one", stats.out_of_turn.first)
     );
 
     println!(
@@ -99,6 +116,10 @@ fn report(market: &Market) {
         "crossed    {} changes left the best bid above the best ask{}",
         stats.crossed.count,
         example(market, "one", stats.crossed.first)
+    );
+    println!(
+        "stopped    {} changes left either while trading in the stock was stopped",
+        stats.while_stopped
     );
     for refused in stats.refused.values() {
         println!(

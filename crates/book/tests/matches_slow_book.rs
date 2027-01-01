@@ -6,12 +6,12 @@ const ORDER_NUMBERS: u8 = 24;
 
 #[derive(Default)]
 struct SlowBook {
-    arrivals: Vec<Order>,
+    waiting: Vec<Order>,
 }
 
 impl SlowBook {
     fn find(&self, id: u64) -> Result<usize, BookError> {
-        self.arrivals
+        self.waiting
             .iter()
             .position(|order| order.id == id)
             .ok_or(BookError::UnknownOrder(id))
@@ -24,13 +24,13 @@ impl SlowBook {
         if self.find(order.id).is_ok() {
             return Err(BookError::DuplicateOrder(order.id));
         }
-        self.arrivals.push(order);
+        self.waiting.push(order);
         Ok(())
     }
 
     fn reduce(&mut self, id: u64, shares: u32) -> Result<(), BookError> {
         let at = self.find(id)?;
-        let remaining = self.arrivals[at].shares;
+        let remaining = self.waiting[at].shares;
         if shares == 0 {
             return Err(BookError::ZeroShares(id));
         }
@@ -41,14 +41,14 @@ impl SlowBook {
                 remaining,
             });
         }
-        self.arrivals[at].shares -= shares;
-        self.arrivals.retain(|order| order.shares > 0);
+        self.waiting[at].shares -= shares;
+        self.waiting.retain(|order| order.shares > 0);
         Ok(())
     }
 
     fn delete(&mut self, id: u64) -> Result<(), BookError> {
         let at = self.find(id)?;
-        self.arrivals.remove(at);
+        self.waiting.remove(at);
         Ok(())
     }
 
@@ -60,8 +60,8 @@ impl SlowBook {
         if shares == 0 {
             return Err(BookError::ZeroShares(new));
         }
-        let side = self.arrivals.remove(at).side;
-        self.arrivals.push(Order {
+        let side = self.waiting.remove(at).side;
+        self.waiting.push(Order {
             id: new,
             side,
             price,
@@ -72,11 +72,12 @@ impl SlowBook {
 
     fn orders(&self, side: Side) -> Vec<Order> {
         let mut orders: Vec<Order> = self
-            .arrivals
+            .waiting
             .iter()
             .copied()
             .filter(|order| order.side == side)
             .collect();
+        orders.sort_by_key(|order| order.id);
         orders.sort_by(|a, b| match side {
             Side::Buy => b.price.cmp(&a.price),
             Side::Sell => a.price.cmp(&b.price),
