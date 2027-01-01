@@ -81,6 +81,16 @@ OPENBELL_CRASH_ROUNDS=1500 cargo test --release -p openbell-exchange --test suit
 
 Set `OPENBELL_CRASH_SEED` to reuse a seed. It repeats the orders, but not the exact moments of the kills.
 
+## Tests for the change of day
+
+No test waits for a real midnight. Tests either give the server a clock they move by hand, or start the program with `--now` a fraction of a second before midnight. `bins/exchange/tests/suite/days.rs`:
+
+- People join and trade over several midnights. After each, every person's cash and shares are read from both logs and compared, and nothing is left set aside.
+- A pretend disk fails at each write, sync and rename of the change in turn, both while running and at start-up. The next start must give the same people the same balances.
+- The real program is started just before midnight, loaded with new people and orders, and killed at a random moment, 20 times over one folder of logs. Everyone whose `Joined` was heard is still there, each opening matches the close before it, and the fingerprint after every message matches a replay.
+
+The same longer-run and seed settings as the crash tests above apply, with `--test suite midnight`. As there, **it is not a power failure.**
+
 ## Tests for the bots
 
 The tests that start the real exchange, in `bins/bots/tests/suite/live.rs`, `load.rs` and `bins/marketdata/tests/live_service.rs`, first ask `cargo` to build it, so that they also work when only this package is tested.

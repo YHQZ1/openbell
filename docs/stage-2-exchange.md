@@ -85,6 +85,7 @@ Three crates that do not know about each other, joined by one program, `bins/exc
 |---|---|
 | `AddStock` | Symbol |
 | `OpenAccount` | Account |
+| `Join` | Account, amount. Opens the account and gives it its cash in one step, for a [person](stage-2-people.md) |
 | `DepositCash` | Account, amount |
 | `DepositShares` | Account, symbol, shares |
 | `OpenMarket`, `CloseMarket` | Nothing |
@@ -114,6 +115,8 @@ When an invalid replace cancels the original, the reason given is "user requeste
 
 A request number that was already used produces no event.
 
+A `Join` for an account that is already open changes nothing and is refused. Adding `Join` did not change the rules version, which is still 1: no older log contains it, so older logs replay as they did, and an older program refuses a newer log at the first `Join` because it cannot read it.
+
 **Exact rules:**
 
 | Case | Result |
@@ -137,7 +140,7 @@ Order numbers and match numbers are given out by the engine, counting from 1.
 
 It stores batches of `(time, bytes)`, gives each entry the next number from 1, and returns only after the disk has confirmed the batch. Times never go backwards: if the clock does, the last time is used again.
 
-A log file begins with the trading day and the rules version, both checked when it is opened. Only one program can have it open.
+A log file begins with the trading day and the rules version, both checked when it is opened. Only one program can have it open. Each trading day, a date in UTC, has its own log, and the exchange [moves to the next one itself](code-guide.md#a-new-trading-day).
 
 ## The log
 
