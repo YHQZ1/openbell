@@ -45,7 +45,21 @@ A test is added together with the code it covers, never as an empty placeholder.
 | **Replay** | Same input, same result? | `tests/` in `bins/replay` and `crates/engine` | State hash and engine fingerprint, each with a value pinned | A full day, run locally |
 | **End-to-end** | Does an order travel through the whole system? | `tests/` at the root | A recorded file through the real service to a WebSocket client, in `bins/marketdata/tests/` | Orders, in stage 2 |
 | **Load** | How does it behave under heavy traffic? | `bins/bots`, `benches/` in each crate | [Order book and replay benchmarks](benchmarks.md) | Full load in stage 2 |
-| **Crash and chaos** | Is anything lost when machines fail? | `crates/sim`, `tests/` | None | Stage 3 |
+| **Crash and chaos** | Is anything lost when machines fail? | `crates/sim`, `tests/` | [The log](#crash-tests-for-the-log) | Stage 3 |
+
+## Crash tests for the log
+
+| Test | What it does | What it does not show |
+|---|---|---|
+| `tests/crash/` | A pretend disk in memory. At a power failure it keeps what was synced, and keeps, loses or tears the rest in any order. Any write, sync, truncate, rename or folder sync can fail | It shows what the code does if disks behave as it assumes. It does not test a real drive or file system |
+| `tests/process.rs` | Starts a real writer and kills it with `SIGKILL` at a random moment | **Not a power failure.** The operating system still finishes the writes, so a missing sync would pass |
+| `tests/damage.rs` | Cuts a real file at every byte and flips every bit | Only a small log with one bit changed at a time |
+
+All three are in `crates/sequencer`. For a longer random run:
+
+```bash
+PROPTEST_CASES=200000 OPENBELL_KILL_ROUNDS=600 cargo test -p openbell-sequencer --release --tests
+```
 
 ## The matching engine
 

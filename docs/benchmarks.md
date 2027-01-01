@@ -52,6 +52,10 @@ Before timing, it checks that the replay library refuses none of the messages.
 
 There is no decompression and no file reading in any of them. The state hash is not computed.
 
+### Appending to the log
+
+[crates/sequencer/benches/append.rs](../crates/sequencer/benches/append.rs) appends one batch after another to a real file in a temporary folder and waits for each to be confirmed. Every entry is 48 bytes, and a batch holds 1, 10, 100 or 1,000 of them. Creating the file is not timed.
+
 ## The machine
 
 | | |
@@ -98,6 +102,20 @@ cargo run --release -p openbell-replay -- data/07302019-slice.gz
 ```
 
 Over 15 runs, the time it reports for 386,783 messages was 36.5 ms in the middle, 36.3 at best and 37.6 at worst. That is about 10.6 million messages a second, including decompression and book updates. The slice exists only on the owner's machine.
+
+### Appending to the log
+
+Measured on the same machine and day, but **on battery** at 82% charge, with load averages of 5 to 7 and `BTLEServer` again using a whole core. The figures are the middle one of three runs, with the lowest and highest.
+
+| Entries in a batch | Milliseconds a batch | Range | Entries a second |
+|---|---|---|---|
+| 1 | 2.7 | 2.4 to 2.7 | 370 |
+| 10 | 2.6 | 2.6 to 2.6 | 3,800 |
+| 100 | 2.7 | 2.7 to 2.8 | 37,000 |
+| 1,000 | 2.6 | 2.6 to 2.8 | 380,000 |
+
+- **The time is almost all waiting for the disk.** A batch of 1,000 entries takes about as long as a batch of one, so [writing in batches](stage-2-exchange.md#the-log) is what gives throughput.
+- **These are macOS figures.** Each sync there [empties the drive's cache](log-format.md#what-syncing-does). Linux and a server drive will differ, and have not been measured.
 
 ## Where the time goes
 

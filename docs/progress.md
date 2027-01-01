@@ -4,7 +4,7 @@ Last updated: 1 January 2027
 
 **Now:** stage 2 of 5, [a working exchange](stage-2-exchange.md). Stage 1 is finished except for the full-day run.
 
-**Next:** a full-day run once the data has downloaded. In stage 2: OUCH and SoupBinTCP, the matching engine and the log, each built on its own.
+**Next:** a full-day run once the data has downloaded. In stage 2: joining the order messages, matching engine and log into one program, with restart and crash tests.
 
 ## Stage 1
 
@@ -25,7 +25,7 @@ Last updated: 1 January 2027
 - [x] Design, approved by the owner
 - [x] OUCH, SoupBinTCP and writing ITCH
 - [x] Matching engine
-- [ ] Log
+- [x] Log
 - [ ] One program, with restart and crash tests
 - [ ] Bots and the first load test
 - [ ] Our own feed in the terminal
@@ -64,3 +64,5 @@ Last updated: 1 January 2027
 **1 January 2027.** `crates/protocol` now reads and writes OUCH 5.0 and SoupBinTCP 3.00, and writes ITCH. Review checked the reply layouts against the spec and planted 19 bugs, all caught. Nothing outside this project has talked to it yet, so a misreading of the spec that the tests share would not show.
 
 **1 January 2027.** Built the matching engine in `crates/engine`. It agreed with a slow, separately written version over 40,000 random days, and review planted 24 bugs, all caught. No program uses it yet, and its fingerprint has been checked for the same value on the Mac and in CI on Linux.
+
+**1 January 2027.** Built the log in `crates/sequencer`, with its bytes described in [log-format](log-format.md). Random crash sequences on a pretend disk and killing a real process at random moments lost no confirmed message. Review planted 21 bugs: one survived and now has a test. Real power failures have not been tested, and no program uses the log yet.

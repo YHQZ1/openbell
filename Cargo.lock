@@ -731,6 +731,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "openbell-sequencer"
+version = "0.1.0"
+dependencies = [
+ "crc32fast",
+ "criterion",
+ "proptest",
+ "tempfile",
+]
+
+[[package]]
 name = "page_size"
 version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

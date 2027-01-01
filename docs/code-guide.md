@@ -262,6 +262,34 @@ The screen only knows the `MarketSource` interface in [types.ts](../web/src/mark
 | `replaySource.ts` | Keeps the screen's state, reconnects with a delay that doubles up to 10 s, and asks again for the same stock, speed and pause |
 | `browserSocket.ts` | The only file that touches `WebSocket` and `setTimeout`, so tests use fakes |
 
+## The log
+
+`crates/sequencer` numbers messages, saves them and gives them back. It treats a message as plain bytes and depends on no other Openbell crate. The [file format](log-format.md) says what is on disk and how a crash is recovered from.
+
+| File | What it holds |
+|---|---|
+| `format.rs` | The three layouts as bytes, and the limits |
+| `disk.rs` | Every call that touches the disk, behind two traits |
+| `log.rs` | Creating, opening, appending, reading and recovery |
+
+**The API:**
+
+| Call | What it does |
+|---|---|
+| `Log::create(path, header)` | Starts a new log. `Header` is the trading day and rules version |
+| `Log::open(path, header)` | Checks the header and every batch, and cuts an unfinished last one |
+| `append(&[Entry])` | Saves one batch. Returns the number and time given to each entry |
+| `entries()` | Reads from the start. `next_entry` works like `next_frame`: the bytes are borrowed until the next call |
+| `discarded_bytes()` | How much opening cut off |
+
+The caller gives each entry a time, and the log raises it if it is earlier than the one before. The returned `Stamp` holds the time that was saved, which is the one to give the engine, so that a replay sees the same.
+
+**`read_batch` is used twice:** by `open`, to check the whole file before anything is replayed, and by `Entries`. Both hold one batch at a time.
+
+**`Disk` and `DiskFile` are traits so that tests can replace the disk.** `Log<F = File>` is generic over the file, with the real one as the default. `create_on` and `open_on` take the disk to use.
+
+**`unusable`** is set by a failed write or sync. After that, `append` does not touch the disk again.
+
 ## The tests
 
 | File | What it checks |
@@ -281,7 +309,11 @@ The screen only knows the `MarketSource` interface in [types.ts](../web/src/mark
 | `bins/marketdata/tests/viewer.rs` | Pacing, sampling, grouping and commands, with time given by the test |
 | `bins/marketdata/tests/wire.rs`, `options.rs` | The messages against shared examples, command line words and origins |
 | `bins/marketdata/tests/service.rs` | The real service on a small generated file, over a real WebSocket |
-| `benches/` in `crates/book` and `bins/replay` | How long the book and the replay path take. See [benchmarks](benchmarks.md) |
+| `crates/sequencer/tests/log.rs` | The file byte for byte, numbering, times, headers, limits and locking |
+| `crates/sequencer/tests/damage.rs` | A real file cut at every byte, every bit flipped, and damaged lengths |
+| `crates/sequencer/tests/crash/` | A pretend disk with power failures and failing calls, fixed cases and random ones |
+| `crates/sequencer/tests/process.rs` | Real processes: a writer killed at random moments, and a second opener |
+| `benches/` in `crates/book`, `bins/replay` and `crates/sequencer` | How long the book, the replay path and an append take. See [benchmarks](benchmarks.md) |
 
 The two benchmark files share a small random number generator, `benches/common/random.rs` in `crates/book`, so that every run builds the same input. `iter_custom` lets a benchmark time only the part it cares about and put the book back afterwards.
 
