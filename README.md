@@ -4,7 +4,7 @@
 
 Openbell is being built to take in orders, match buyers with sellers, publish every change, and keep running when machines fail. It uses the message formats Nasdaq publishes, so it can be tested against real market data.
 
-> **Status: stage 1 of 5.** Openbell can read Nasdaq's ITCH 5.0 market data and rebuild the order book of every stock from it. It cannot trade yet.
+> **Status: stage 1 of 5.** Openbell can read Nasdaq's ITCH 5.0 market data and rebuild the order book of every stock from it. There is a trading terminal, which still runs on simulated data. It cannot trade yet.
 
 [What works](#what-works-today) · [Quick start](#quick-start) · [Design](#design) · [Roadmap](#roadmap) · [Repository](#repository) · [Testing](#testing) · [Background](#background)
 
@@ -23,7 +23,8 @@ Three promises, each of which has to be proven by a test before it is claimed he
 | ITCH 5.0 parser: all 23 message types recognised, the 11 that drive the book and its reference data decoded | Working |
 | Replay tool: rebuilds every stock's order book from a recorded file, reports anything that does not fit, checks that trades took the first order in line, and prints a hash of the final state | Working |
 | Order book for one stock: add, execute, cancel, delete, replace, best prices and depth | Working |
-| Matching, order entry, replication, user interface | Not built |
+| Trading terminal in the browser: order book, price chart, depth heatmap and recent trades | Working on simulated data, not yet connected to the replay tool |
+| Matching, order entry, replication | Not built |
 
 Output from the first part of a real 2019 trading day:
 
@@ -60,9 +61,19 @@ cargo run --release -p openbell-replay -- data/12302019.NASDAQ_ITCH50.gz
 
 The program exits with an error if the file is incomplete, a message fails to decode, or a message does not fit the order book.
 
+To open the terminal you need [Node](https://nodejs.org) 22.12 or newer and [pnpm](https://pnpm.io). The companies and prices in it are invented.
+
+```bash
+pnpm --dir web install
+```
+
+```bash
+pnpm --dir web dev
+```
+
 ## Design
 
-This is the target. Only the ITCH format, the order book and replay exist so far.
+This is the target. Only the ITCH format, the order book, replay and a terminal on simulated data exist so far.
 
 ```mermaid
 flowchart TD
@@ -106,6 +117,7 @@ crates/protocol/   wire formats, as a library
 crates/book/       order book for one stock, as a library
 bins/replay/       reads recorded market data
 scripts/check.sh   every quality check in one command
+web/               trading terminal, in TypeScript and React
 fuzz/              generated input for the parsers
 docs/              design, plans and lessons
 data/              market data, never committed
@@ -130,7 +142,7 @@ Folders are added when they have working code in them.
 ./scripts/check.sh
 ```
 
-This checks formatting, lints, dead code, unused and vulnerable dependencies and broken links in the docs, and runs all tests. See [CONTRIBUTING.md](CONTRIBUTING.md) to set up. The parser is also tested with random input to make sure it never crashes, and the order book is compared with a slow, simple version after every one of a series of random actions.
+This checks formatting, lints, dead code, unused and vulnerable dependencies and broken links in the docs, and runs all tests. See [CONTRIBUTING.md](CONTRIBUTING.md) to set up. The terminal has its own checks, `pnpm --dir web check`. The parser is also tested with random input to make sure it never crashes, and the order book is compared with a slow, simple version after every one of a series of random actions.
 
 ## Background
 

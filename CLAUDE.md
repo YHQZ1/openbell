@@ -36,6 +36,7 @@ Update `docs/progress.md`, and `README.md` if what works has changed. Add a file
 ```bash
 ./scripts/check.sh
 cargo test -p openbell-protocol
+pnpm --dir web check
 cargo run --release -p openbell-replay -- data/07302019-slice.gz
 ```
 

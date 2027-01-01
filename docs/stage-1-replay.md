@@ -31,7 +31,7 @@ In the sample file, each message starts with a 2-byte length. I decoded the star
 1. **Parser** (`crates/protocol`): bytes in, typed messages out. No heap allocation, and bad input returns an error instead of crashing.
 2. **Order book** (`crates/book`): add, execute, cancel, delete, replace, plus best bid, best ask and depth.
 3. **Replay tool** (`bins/replay`): reads a `.gz` file as a stream, at full speed or at 1x, 10x or 100x.
-4. **Live view** (`web/`): pick a stock, see its depth, trades and price chart, with pause and speed controls. Updates are grouped about 60 times a second, because nobody can see more than that.
+4. **Live view** (`web/`): pick a stock, see its depth, trades and price chart, with pause and speed controls. Updates are grouped about 60 times a second, because nobody can see more than that. The screen is built, on simulated data behind the `MarketSource` interface in [types.ts](../web/src/market/types.ts). A WebSocket source will replace the simulated one.
 
 ### Order book design, first version
 

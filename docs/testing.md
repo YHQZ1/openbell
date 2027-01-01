@@ -21,6 +21,7 @@ cargo install --locked cargo-machete@0.10.1 cargo-deny@0.22.3
 | No lint warnings, no dead code | `clippy` with warnings as errors |
 | No unused dependencies | `cargo-machete` |
 | No known vulnerabilities, withdrawn versions or unexpected licences | `cargo-deny` |
+| The terminal is formatted, linted, type-checked and tested | `pnpm --dir web check` |
 | Dependencies stay up to date | Dependabot, weekly |
 | No broken links between docs | `scripts/check-links.sh` |
 | All tests pass | `cargo test` |

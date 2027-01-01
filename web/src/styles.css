@@ -1,0 +1,449 @@
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  overflow: hidden;
+  background: var(--background);
+  color: var(--text);
+  font:
+    12px/1.4 ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    Consolas,
+    monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+button,
+input {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+}
+
+button {
+  padding: 4px 12px;
+  cursor: pointer;
+}
+
+button:hover {
+  border-color: var(--muted);
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+h1 {
+  font-size: 14px;
+  letter-spacing: 0.04em;
+}
+
+h2 {
+  padding: 6px 10px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+kbd {
+  padding: 0 5px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  color: var(--muted);
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.buy-text {
+  color: var(--buy);
+}
+
+.sell-text {
+  color: var(--sell);
+}
+
+.terminal {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  height: 100%;
+}
+
+.header,
+.transport {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 8px 12px;
+  white-space: nowrap;
+}
+
+.header {
+  border-bottom: 1px solid var(--line);
+}
+
+.picker-button {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+
+.quote {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+}
+
+.last-price {
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.market-time {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  margin-left: auto;
+}
+
+.badge {
+  padding: 1px 8px;
+  border: 1px solid var(--accent);
+  border-radius: 3px;
+  color: var(--accent);
+}
+
+.clock {
+  font-size: 14px;
+}
+
+main {
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr) 250px;
+  min-height: 0;
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.book {
+  border-right: 1px solid var(--line);
+}
+
+.trades {
+  border-left: 1px solid var(--line);
+}
+
+.row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  flex: none;
+  padding: 0 10px;
+  height: 19px;
+  align-items: center;
+}
+
+.row > :last-child {
+  text-align: right;
+}
+
+.columns {
+  color: var(--muted);
+}
+
+.asks,
+.bids,
+.trade-list {
+  display: flex;
+  flex: 1 1 0;
+  flex-flow: column wrap;
+  align-content: flex-start;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.asks {
+  flex-direction: column-reverse;
+}
+
+.asks > .row,
+.bids > .row,
+.trade-list > .row {
+  width: 100%;
+}
+
+.level {
+  position: relative;
+  isolation: isolate;
+}
+
+.level::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 1px 0;
+  transform: scaleX(var(--fill, 0));
+  transform-origin: right;
+  opacity: 0.25;
+}
+
+.level.buy::before {
+  background: var(--buy);
+}
+
+.level.sell::before {
+  background: var(--sell);
+}
+
+.level.buy > :first-child,
+.trade.buy > :nth-child(2) {
+  color: var(--buy);
+}
+
+.level.sell > :first-child,
+.trade.sell > :nth-child(2) {
+  color: var(--sell);
+}
+
+.spread {
+  display: flex;
+  justify-content: space-between;
+  padding: 5px 10px;
+  border-block: 1px solid var(--line);
+  color: var(--muted);
+}
+
+.trade {
+  grid-template-columns: 9ch 1fr 7ch;
+  gap: 8px;
+}
+
+.trade > :nth-child(2) {
+  text-align: right;
+}
+
+.note {
+  padding: 6px 10px;
+  border-top: 1px solid var(--line);
+  font-size: 10px;
+}
+
+.charts {
+  display: grid;
+  grid-template-rows: minmax(0, 3fr) minmax(0, 7fr);
+  min-width: 0;
+  min-height: 0;
+}
+
+.heat {
+  border-top: 1px solid var(--line);
+}
+
+.panel-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 16px;
+  padding-right: 10px;
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 14px;
+  font-size: 11px;
+}
+
+.legend i {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+}
+
+.legend i:last-of-type {
+  margin-right: 5px;
+}
+
+.readout {
+  position: absolute;
+  z-index: 1;
+  top: 4px;
+  left: 6px;
+  padding: 2px 6px;
+  border: 1px solid var(--line);
+  background: var(--background);
+  pointer-events: none;
+}
+
+.readout:empty {
+  display: none;
+}
+
+.plot {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
+.plot canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+}
+
+.transport {
+  border-top: 1px solid var(--line);
+}
+
+.play {
+  width: 14ch;
+}
+
+.speeds {
+  display: flex;
+  gap: 4px;
+}
+
+.speeds [aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--background);
+}
+
+.day {
+  display: flex;
+  flex: 1;
+  gap: 12px;
+  align-items: center;
+}
+
+.timeline {
+  position: relative;
+  flex: 1;
+  height: 2px;
+  background: var(--line);
+}
+
+.timeline::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--muted);
+  transform: scaleX(var(--done, 0));
+  transform-origin: left;
+}
+
+.picker {
+  width: min(360px, calc(100vw - 24px));
+  margin: 60px auto auto;
+  padding: 10px;
+  border: 1px solid var(--muted);
+  border-radius: 4px;
+  background: var(--background);
+  color: var(--text);
+}
+
+.picker::backdrop {
+  background: rgb(0 0 0 / 60%);
+}
+
+.picker input {
+  width: 100%;
+  padding: 6px 8px;
+}
+
+.picker ul {
+  margin: 8px 0;
+  list-style: none;
+}
+
+.picker li {
+  display: grid;
+  grid-template-columns: 7ch 1fr;
+  padding: 6px 8px;
+  border-left: 2px solid transparent;
+  cursor: pointer;
+}
+
+.picker li[aria-selected='true'] {
+  border-left-color: var(--accent);
+  background: var(--line);
+}
+
+.hint {
+  font-size: 10px;
+}
+
+@media (max-width: 1000px) {
+  main {
+    grid-template-columns: 200px minmax(0, 1fr) 230px;
+  }
+
+  .market-time > .muted {
+    display: none;
+  }
+}
+
+@media (max-width: 700px) {
+  .header,
+  .transport {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .picker-button > .muted,
+  .picker-button > kbd {
+    display: none;
+  }
+
+  main {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+  }
+
+  .charts,
+  .note {
+    display: none;
+  }
+
+  .row {
+    padding: 0 6px;
+  }
+
+  .trade {
+    grid-template-columns: 8ch minmax(0, 1fr) 6ch;
+    gap: 4px;
+  }
+
+  .day {
+    flex-basis: 100%;
+  }
+
+  .spread {
+    padding-inline: 4px;
+    font-size: 10px;
+    white-space: nowrap;
+  }
+}

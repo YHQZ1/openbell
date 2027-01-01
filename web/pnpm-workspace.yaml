@@ -1,0 +1,2 @@
+storeDir: node_modules/.pnpm-store
+cacheDir: node_modules/.pnpm-cache
