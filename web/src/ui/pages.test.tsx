@@ -384,7 +384,7 @@ describe('the ticket', () => {
     await press(button('Buy 1 BRASSOWL'));
     await page.answer('/api/orders', 401, { error: 'not_logged_in' });
     expect(find('.ticket').textContent).toContain('Your login has expired.');
-    expect(find('.ticket').textContent).toContain('check your portfolio');
+    expect(find('.ticket').textContent).toContain('Your portfolio shows what happened');
   });
 
   it('is not rendered again when only the market moves', async () => {

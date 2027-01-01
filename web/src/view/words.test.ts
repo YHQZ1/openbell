@@ -145,7 +145,7 @@ describe('what the page says about a click', () => {
     expect(text('day-changed')).toContain('not sent again');
     expect(text('day-changed-unsent')).toContain('Nothing was sent');
     expect(text('day-ended')).toContain('midnight');
-    expect(text('logged-out')).toContain('login ended');
+    expect(text('logged-out')).toContain('stopped following');
     expect(text('unreadable')).toContain('Check your portfolio');
     expect(text({ code: 'prices_away' })).toContain('Nothing was sent');
   });

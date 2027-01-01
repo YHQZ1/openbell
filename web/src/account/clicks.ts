@@ -77,7 +77,7 @@ export function replied(click: Click, reply: Reply): Click {
 }
 
 const MAY_HAVE_ARRIVED = new Set(['not_confirmed', 'broken']);
-const TRY_AGAIN_IF_SENT = new Set(['exchange_away', 'account_opening', 'too_fast']);
+const TRY_AGAIN_IF_SENT = new Set(['exchange_away', 'prices_away', 'account_opening', 'too_fast']);
 
 export function refused(click: Click, code: string | undefined): Click {
   if (code === undefined || MAY_HAVE_ARRIVED.has(code)) {

@@ -235,7 +235,7 @@ describe('placing an order', () => {
       [1_000, 'account_opening'],
       [2_000, 'too_fast'],
       [4_000, 'exchange_away'],
-      [5_000, 'exchange_away'],
+      [5_000, 'prices_away'],
     ] as const) {
       await clock.pass(wait - 1);
       expect(server.waiting('/api/orders')).toBe(0);
