@@ -128,7 +128,19 @@ impl DiskFile for SwitchedFile {
 }
 
 pub(crate) fn serve(home: &Home, logs: &Path, switch: &Switch, clock: Clock) -> Server {
-    try_serve(home, logs, switch, clock).unwrap()
+    let clock = Arc::new(Mutex::new(clock));
+    let started = Instant::now();
+    loop {
+        let shared = Arc::clone(&clock);
+        let clock = Box::new(move || shared.lock().unwrap()());
+        match try_serve(home, logs, switch, clock) {
+            Ok(server) => return server,
+            Err(Error::Log(openbell_sequencer::Error::Locked)) if started.elapsed() < PATIENCE => {
+                thread::sleep(Duration::from_millis(10));
+            }
+            Err(error) => panic!("{error}"),
+        }
+    }
 }
 
 pub(crate) fn try_serve(
