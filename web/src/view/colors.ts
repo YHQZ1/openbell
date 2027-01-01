@@ -1,13 +1,18 @@
 export type Rgb = readonly [number, number, number];
 
 export const COLORS = {
-  background: '#0a0c0f',
-  line: '#1e232a',
-  text: '#d7dade',
-  muted: '#8a919b',
-  buy: '#3987e5',
-  sell: '#d9771f',
-  accent: '#b39dfa',
+  background: '#08090b',
+  panel: '#101216',
+  line: '#23272d',
+  text: '#eef0f2',
+  muted: '#8b929b',
+  buy: '#4c95f0',
+  sell: '#e5832a',
+  buyFill: '#15304f',
+  sellFill: '#4a2b10',
+  error: '#ff9d76',
+  scrim: '#000000b3',
+  crosshair: '#eef0f273',
 } as const;
 
 export const BUY_PEAK = '#d6ecff';

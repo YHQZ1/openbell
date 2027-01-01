@@ -20,7 +20,7 @@ export const HEAT_STEPS = 64;
 export const BUY_RAMP = ramp(COLORS.background, COLORS.buy, BUY_PEAK, HEAT_STEPS);
 export const SELL_RAMP = ramp(COLORS.background, COLORS.sell, SELL_PEAK, HEAT_STEPS);
 
-const FONT = '11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+const FONT = '11px system-ui, sans-serif';
 
 export interface Scene {
   readonly samples: readonly Sample[];
@@ -64,7 +64,7 @@ function axis(
 function crosshair(context: CanvasRenderingContext2D, scene: Scene, plotHeight: number): void {
   const pointer = scene.pointer;
   if (!pointer) return;
-  context.fillStyle = 'rgba(215, 218, 222, 0.45)';
+  context.fillStyle = COLORS.crosshair;
   context.fillRect(Math.round(columnX(scene, pointer.column)), 0, 1, plotHeight);
   if (pointer.y !== undefined) {
     context.fillRect(0, Math.round(pointer.y), scene.width - AXIS_WIDTH, 1);
@@ -91,7 +91,7 @@ export function drawPrice(context: CanvasRenderingContext2D, scene: Scene): void
   const y = last === undefined ? undefined : priceToY(last, range, height);
   axis(context, scene, height, y);
   if (last !== undefined && y !== undefined) {
-    context.fillStyle = COLORS.accent;
+    context.fillStyle = COLORS.text;
     context.fillRect(width - AXIS_WIDTH + 2, y - 8, AXIS_WIDTH - 2, 16);
     context.fillStyle = COLORS.background;
     context.fillText(formatPrice(last), width - AXIS_WIDTH + 8, y);

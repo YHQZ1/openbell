@@ -2,7 +2,8 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MarketSource, MarketState } from '../market/types';
-import { App } from './App';
+import { Terminal } from './Terminal';
+import { testDesk } from '../account/testKit';
 
 const started: MarketState = {
   connection: 'live',
@@ -48,7 +49,7 @@ function open(changes: Partial<MarketState> = {}, kind: MarketSource['kind'] = '
     restart: vi.fn<MarketSource['restart']>(),
   } satisfies MarketSource;
   act(() => {
-    root.render(<App source={source} />);
+    root.render(<Terminal desk={testDesk().desk} source={source} />);
   });
   return {
     source,

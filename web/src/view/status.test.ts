@@ -164,7 +164,7 @@ describe('what the screen says about the live exchange', () => {
     expect(badge('live')).toBe('Openbell exchange');
     expect(timeZone('live')).toBe('UTC');
     expect(timeZone('recorded')).toBe('New York');
-    expect(nameText('live', 'QUILLFOX')).toBe('invented stock');
+    expect(nameText('live', 'QUILLFOX')).toBe('made-up company');
     expect(nameText('recorded', 'AAPL')).toBe('no name in file');
     expect(nameText('live', undefined)).toBe('');
   });

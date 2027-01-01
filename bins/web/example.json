@@ -1,6 +1,6 @@
 {
   "port": 7910,
-  "origin": "http://127.0.0.1:7910",
+  "origin": "http://127.0.0.1:5173",
   "database": "postgres://localhost:5432/openbell",
   "github": {
     "client_id": "",

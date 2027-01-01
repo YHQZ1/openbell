@@ -35,16 +35,16 @@ export function Header({ source, onPick }: Props) {
 
   return (
     <header className="header">
-      <h1>Openbell</h1>
+      <h1 className="hidden">Market</h1>
       <button type="button" className="picker-button" onClick={onPick} aria-keyshortcuts="/">
         <strong>{symbol ?? 'Choose a stock'}</strong>
-        <span className="muted">{name ?? nameText(source.kind, symbol)}</span>
         <kbd>/</kbd>
       </button>
       <div className="quote">
         <span ref={price} className="last-price" aria-label="Last price" />
         <span ref={change} aria-label="Change since previous close" />
       </div>
+      <span className="muted company">{name ?? nameText(source.kind, symbol)}</span>
       <div className="market-time">
         {served && (
           <span className={`connection ${shown.tone}`} role="status">
@@ -54,7 +54,7 @@ export function Header({ source, onPick }: Props) {
         <span className="badge">{badge(source.kind)}</span>
         <span className={served ? 'date' : 'muted'}>{dateText(date)}</span>
         <span ref={clock} className="clock" aria-label="Market time" />
-        <span className="muted">{timeZone(source.kind)}</span>
+        <span className="muted zone">{timeZone(source.kind)}</span>
       </div>
     </header>
   );

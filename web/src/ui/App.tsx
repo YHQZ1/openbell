@@ -1,89 +1,51 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef } from 'react';
+import { pageFor, usePath } from '../app/router';
+import type { Desk } from '../account/desk';
+import type { Quotes } from '../account/quotes';
 import type { MarketSource } from '../market/types';
-import { shortcut } from '../view/keys';
-import { isStale } from '../view/status';
-import { Charts } from './Charts';
-import { Header } from './Header';
-import { OrderBook } from './OrderBook';
-import { Picker } from './Picker';
-import { Trades } from './Trades';
-import { Transport } from './Transport';
-import { useMarket } from './useMarket';
+import { noticeText } from '../view/words';
+import { BotPage } from './BotPage';
+import { Landing } from './Landing';
+import { Nav } from './Nav';
+import { NotFound } from './NotFound';
+import { PortfolioPage } from './PortfolioPage';
+import { Terminal } from './Terminal';
+import { useDesk } from './useDesk';
 
-export function App({ source }: { readonly source: MarketSource }) {
-  const [picking, setPicking] = useState(false);
-  const [dismissed, setDismissed] = useState(false);
-  const nothingChosen = useMarket(
-    source,
-    (state) => state.symbol === undefined && state.instruments.length > 0,
-  );
+interface Props {
+  readonly source: MarketSource;
+  readonly desk: Desk;
+  readonly quotes: Quotes | undefined;
+}
 
-  const stale = useMarket(source, isStale);
-
-  useEffect(() => {
-    const titles = {
-      simulated: 'simulated market',
-      recorded: 'Nasdaq replay',
-      live: 'live market',
-    };
-    document.title = `Openbell · ${titles[source.kind]}`;
-  }, [source]);
+export function App({ source, desk, quotes }: Props) {
+  const page = pageFor(usePath());
+  const notice = useDesk(desk, (state) => state.notice);
+  const trouble = useDesk(desk, (state) => state.liveTrouble);
+  const content = useRef<HTMLDivElement>(null);
+  const first = useRef(page);
 
   useEffect(() => {
-    let focusedByPointer = false;
-    const onPointerDown = () => {
-      focusedByPointer = true;
-    };
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Tab') focusedByPointer = false;
-      const target = event.target;
-      const action = shortcut(
-        {
-          key: event.key,
-          repeat: event.repeat,
-          modified: event.ctrlKey || event.metaKey || event.altKey,
-        },
-        {
-          typing: target instanceof HTMLInputElement,
-          keyboardFocusedButton: target instanceof HTMLButtonElement && !focusedByPointer,
-        },
-      );
-      if (!action || (action === 'toggle-pause' && source.day === undefined)) return;
-      event.preventDefault();
-      if (action === 'open-picker') setPicking(true);
-      else source.setPaused(!source.read().paused);
-    };
-    window.addEventListener('pointerdown', onPointerDown);
-    window.addEventListener('keydown', onKeyDown);
-    return () => {
-      window.removeEventListener('pointerdown', onPointerDown);
-      window.removeEventListener('keydown', onKeyDown);
-    };
-  }, [source]);
+    if (first.current === page) return;
+    first.current = page;
+    content.current?.focus();
+  }, [page]);
 
   return (
-    <div className="terminal">
-      <Header
-        source={source}
-        onPick={() => {
-          setPicking(true);
-        }}
-      />
-      <main className={stale ? 'stale' : undefined}>
-        <OrderBook source={source} />
-        <Charts source={source} />
-        <Trades source={source} />
-      </main>
-      <Transport source={source} />
-      {(picking || (nothingChosen && !dismissed)) && (
-        <Picker
-          source={source}
-          onClose={() => {
-            setPicking(false);
-            setDismissed(true);
-          }}
-        />
-      )}
+    <div className="shell">
+      <Nav desk={desk} page={page} />
+      <p className="banner global" role="status">
+        {notice !== undefined && noticeText(notice)}
+        {trouble &&
+          ' Live updates are not getting through. If you have 8 or more pages open, close some.'}
+      </p>
+      <div ref={content} className={`page ${page}`} tabIndex={-1}>
+        {page === 'landing' && <Landing desk={desk} source={source} />}
+        {page === 'market' && <Terminal desk={desk} source={source} />}
+        {page === 'portfolio' && <PortfolioPage desk={desk} quotes={quotes} />}
+        {page === 'bot' && <BotPage desk={desk} />}
+        {page === 'missing' && <NotFound />}
+      </div>
     </div>
   );
 }

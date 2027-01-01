@@ -8,6 +8,7 @@
   },
   "scripts": {
     "dev": "vite",
+    "live": "VITE_MARKET_SOURCE=live vite",
     "build": "vite build",
     "preview": "vite preview",
     "check": "prettier --check . && eslint . --max-warnings 0 && tsc --noEmit && vitest run",
