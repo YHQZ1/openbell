@@ -193,7 +193,7 @@ Without `status` the answer is `{"watching": false}`.
 | How long did it take? | From the last time the old leader was heard taking orders to the first time the new one was. Both are heard up to about 200 ms late, so it is near, not exact |
 | `at` | When it was heard, in milliseconds since 1970 |
 
-When no machine answers, the terms and the leader are forgotten, because the next ones heard may be a new market that counts from 1. The last takeover is kept until the service stops.
+When no machine answers, the terms and the leader are forgotten, because the next ones heard may be a new market that counts from 1. So the first leader after that is not reported as a takeover. The last takeover is kept until the service stops.
 
 ## What Postgres holds
 

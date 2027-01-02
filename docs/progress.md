@@ -2,9 +2,9 @@
 
 Last updated: 2 January 2027
 
-**Now:** stage 3 of 5, [unkillable](stage-3-unkillable.md). Stages 1 and 2 are finished.
+**Now:** stages 1, 2 and 3 of 5 are finished.
 
-**Next:** the page that shows the three machines, then the release.
+**Next:** the design for stage 4.
 
 ## Stage 1
 
@@ -39,7 +39,7 @@ Last updated: 2 January 2027
 - [x] [Three programs that replicate one exchange](replication.md)
 - [x] [Clients that find the leader](replication.md#how-a-client-finds-the-leader)
 - [x] [Killing real leaders under load](benchmarks.md#killing-leaders-under-load)
-- [ ] The page that shows the three machines
+- [x] [The page that shows the three machines](pages.md)
 
 ## Open questions
 
@@ -97,3 +97,11 @@ Last updated: 2 January 2027
 **2 January 2027.** Built the [Raft rules and the crash simulator](raft.md). A million simulated runs pass on the worker's final code, and every well-known mistake planted in it is caught. It found three gaps in the design, now closed. Review planted 24 more bugs. 15 got past the tests and 150,000 runs each: 14 now have direct tests, and one showed a line that was not needed. Nothing uses the rules yet.
 
 **2 January 2027.** Built [version 2 of the log](log-format.md) and the ballot, and moved the exchange onto it. A version 1 log is upgraded when it is first opened, and the original is kept beside it. The worker's long runs passed: 200,000 random cases and 600 kills of the log, and 2,100 kills of the exchange. Nothing runs on three machines yet.
+
+**2 January 2027.** The exchange runs as [three programs that replicate one log](replication.md). With light trading the leader was killed 400 times: another took over in about 0.4 seconds, 1 second at most, and no confirmed order was lost or repeated.
+
+**2 January 2027.** The bots, the web service and the market data service [find the new leader](replication.md#how-a-client-finds-the-leader) by themselves. Review planted 34 bugs and six got past the tests, which now catch them. A frozen leader takes clients about 3 seconds to leave, which misses the 2 second goal set for a killed one.
+
+**2 January 2027.** [Killed the leader 1,000 times](benchmarks.md#killing-leaders-under-load) at 100,000 orders a second, and followers 332 times. No confirmed order was lost or repeated, and trading resumed in 0.5 seconds (median) and 1.5 at most. The run also led to a fix that lets a machine that is far behind catch up under load. Review planted 13 bugs: six got past the tests and are now caught. All three programs shared one Mac and one disk.
+
+**2 January 2027.** Built the page that [shows the three machines](pages.md), which finishes stage 3. In a browser, with a pretend GitHub, a person bought shares, the leader was frozen and the next one killed, and trading resumed each time with the same cash and shares in the portfolio. Review found that restarting all three machines could be reported as a takeover, which is fixed and has a test. Not tried: Safari, Firefox, a real phone or a screen reader. The owner approved the designs for stages 4 and 5 in advance, and will read them afterwards.

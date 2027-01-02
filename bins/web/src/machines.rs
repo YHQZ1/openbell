@@ -42,6 +42,7 @@ impl Watch {
         let Some(status) = *heard else {
             if self.heard.iter().all(Option::is_none) {
                 self.highest_term = 0;
+                self.leader = None;
             }
             return;
         };

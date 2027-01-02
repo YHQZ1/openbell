@@ -206,4 +206,4 @@ Adding or replacing a machine while trading, moving the lead on purpose, snapsho
 - [x] In those kills, 99 in 100 takeovers take less than 2 seconds.
 - [x] A machine that was away, or lost its log, catches up by itself.
 - [x] Midnight is right while the leader is being killed.
-- [ ] A person trading in the browser sees a short pause, and their portfolio stays right.
+- [x] A person trading in the browser sees a short pause, and their portfolio stays right.

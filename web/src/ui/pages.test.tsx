@@ -720,6 +720,7 @@ describe('the three machines', () => {
     ]);
     expect(find('.machine [aria-hidden]').textContent).toBe('★');
     expect(text()).toContain('two of the three machines have saved it');
+    expect(text()).toContain('on a frozen one they wait about 3 seconds');
     expect(all('.machines button')).toHaveLength(0);
   });
 

@@ -255,6 +255,18 @@ fn an_exchange_started_afresh_begins_its_terms_again() {
 }
 
 #[test]
+fn the_first_leader_of_an_exchange_started_afresh_took_over_from_nobody() {
+    let mut timeline = Timeline::led_by_a(1);
+    for machine in [A, B, C] {
+        timeline.silent(100, machine);
+    }
+
+    timeline.at(5_000, says(B, Role::Trading, 2, 5));
+
+    assert_eq!(timeline.takeover(), Value::Null);
+}
+
+#[test]
 fn an_answer_from_the_wrong_machine_is_no_answer() {
     let mut timeline = Timeline::led_by_a(3);
 

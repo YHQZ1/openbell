@@ -50,6 +50,10 @@ export function MachinesPage({ store }: { readonly store: MachinesStore }) {
             does not answer.
           </p>
           <p className="muted small">
+            A takeover is timed by who leads. Programs connected to a stopped machine move at once,
+            but on a frozen one they wait about 3 seconds before they try another.
+          </p>
+          <p className="muted small">
             To watch a takeover, stop the leader in a terminal. The script that started the machines
             printed the process id of each, and <code>kill</code> with that number stops it.
           </p>
