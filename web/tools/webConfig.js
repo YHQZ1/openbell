@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 
 const PAGES = 'http://127.0.0.1:5173';
 
-export function webConfig(own, exchange) {
+export function webConfig(own, exchange, addresses = {}) {
   if (!exchange.door) {
     throw new Error(
       'the exchange config has no "door". Add one, such as "door": {"username": "web", "password": "..."}',
@@ -13,7 +13,7 @@ export function webConfig(own, exchange) {
     if (!own[name]?.address) throw new Error(`the web config needs "${name}.address"`);
   }
   const login = (name) => ({
-    address: own[name].address,
+    address: addresses[name] ?? own[name].address,
     username: exchange[name].username,
     password: exchange[name].password,
   });
@@ -36,10 +36,10 @@ function read(path) {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const [ownPath, exchangePath] = process.argv.slice(2);
+  const [ownPath, exchangePath, door, feed] = process.argv.slice(2);
   try {
     const own = read(ownPath);
-    const merged = webConfig(own, read(exchangePath));
+    const merged = webConfig(own, read(exchangePath), { door, feed });
     for (const warning of warnings(own)) console.error(`warning: ${warning}`);
     process.stdout.write(`${JSON.stringify(merged, null, 2)}\n`);
   } catch (error) {
