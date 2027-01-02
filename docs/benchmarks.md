@@ -468,6 +468,8 @@ The [testing page](testing.md#killing-leaders-under-load) says what is checked, 
 - **In the 6 late ones the term had risen by more than one for the kill.** A term is Raft's count of elections, so a first election probably chose nobody and a second wait followed. The machines print nothing about a failed election, so this is read from the numbers. One of the other 4 also shows a higher term, which this reading does not explain.
 - **The second part is the backlog.** A takeover is only counted once an order sent after the kill is accepted, and the orders without an answer go first. That took 55 ms in the median takeover. Why it took about half a second in some was not found.
 
+**Run again with [batches of 4,000](#bigger-batches):** 60 leader kills at 100,000 a second (seed 20270201) and 24 at 160,000 (seed 20270202), with 19 and 7 follower kills. Every check passed. The slowest takeover was 849 ms and 1,157 ms, and every killed machine caught up within 2.4 seconds.
+
 ### What these figures do not show
 
 - **One computer and one disk.** No network delay or loss between the machines, and no second drive.
