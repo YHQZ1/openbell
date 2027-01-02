@@ -15,7 +15,8 @@ use crate::logs;
 use crate::server::{Clock, Error};
 use crate::today::Current;
 
-const MOST_IN_A_BATCH: usize = 1_000;
+pub(crate) const MOST_IN_A_BATCH: usize = 4_000;
+pub(crate) const COMMANDS_WAITING: usize = MOST_IN_A_BATCH;
 const LOOKS_AT_THE_CLOCK_EVERY: Duration = Duration::from_millis(100);
 
 pub(crate) struct Started<D: Disk> {
@@ -269,4 +270,61 @@ pub(crate) fn flush(to: &mut Option<Box<dyn Write + Send>>) -> Result<(), Error>
     to.as_mut()
         .map_or(Ok(()), |to| to.flush())
         .map_err(Error::Trace)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::mpsc::sync_channel;
+
+    use openbell_engine::{ClientOrderId, TimeInForce};
+    use openbell_protocol::itch::{Side, Symbol};
+    use openbell_sequencer::OsDisk;
+
+    use super::*;
+    use crate::clock::parse_time;
+
+    fn order(request: u32) -> Command {
+        Command::Enter {
+            account: Account(1),
+            request,
+            side: Side::Buy,
+            shares: 1,
+            symbol: Symbol(*b"AAPL    "),
+            price: 100,
+            time_in_force: TimeInForce::Day,
+            client_order_id: ClientOrderId([b' '; 14]),
+        }
+    }
+
+    #[test]
+    fn what_is_waiting_is_saved_in_as_few_batches_as_can_hold_it() {
+        let folder = tempfile::tempdir().unwrap();
+        let noon = parse_time("20270104T120000").unwrap();
+        let today = Day::of(noon);
+        let market = Market::start(
+            OsDisk,
+            folder.path().to_owned(),
+            vec![Command::OpenMarket],
+            vec![Account(1)],
+            Box::new(move || noon),
+            None,
+        )
+        .unwrap()
+        .market;
+        let (send, waiting) = sync_channel(MOST_IN_A_BATCH + 5);
+        for request in 1..=MOST_IN_A_BATCH as u32 + 5 {
+            send.send((today, order(request))).unwrap();
+        }
+        drop(send);
+
+        assert!(matches!(market.run(&waiting), Error::Stopped));
+
+        let log = Log::open(&logs::path(folder.path(), today), header(today)).unwrap();
+        let mut batches = log.batches_from(2).unwrap();
+        let mut sizes = Vec::new();
+        while let Some(batch) = batches.next_batch().unwrap() {
+            sizes.push(batch.entries().count());
+        }
+        assert_eq!(sizes, [MOST_IN_A_BATCH, 5]);
+    }
 }
