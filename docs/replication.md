@@ -21,7 +21,7 @@ One rule shapes this: **the thread that holds the Raft rules never waits for a d
 | disk jobs | core to disk | Never fills: the core limits what is unsaved |
 | to another machine | core to send | The message is dropped. Raft sends again |
 
-The core takes orders only while few batches are unsaved, so orders that arrive during a save go into the next batch together.
+The core takes orders only while fewer than 2 batches are unsaved and fewer than 10,000 messages are unapplied, so orders that arrive during a save go into the next batch together, up to 4,000 of them. [Raising the first two limits did not help](benchmarks.md#bigger-batches).
 
 **One disk queue** does ballots, removals, saves, new files and reads of old batches, in the order asked. The core never reads a file: a batch it no longer holds in memory is asked for and arrives later in its inbox. A batch being saved is already in memory, so it is sent while it is saved.
 
@@ -39,6 +39,8 @@ So a leader rests for a follower that is **more than 16 batches behind**: after 
 | Stop at 3, not at 16 | Once the rest stops the two save at the same rate, so the gap stays as it is. With one level, the returned machine stayed about 16 batches behind for good |
 | Only a follower heard from within 600 ms | A dead machine must not slow the exchange |
 | The time of one save, not of the busy stretch | A disk under load is never idle for long. Timing the whole busy stretch made clients wait about half a second whenever a follower was killed |
+
+Both levels count batches, because each batch costs the follower one sync whatever its size. 16 batches of 4,000 orders are about 4 MB, inside the 32 MiB of recent batches a leader keeps in memory.
 
 The cost is throughput while a machine catches up, for about as long as it takes. A machine that was away for long holds the exchange at the slower pace for longer.
 

@@ -436,7 +436,7 @@ The exchange refuses to start if the newest log is later than its clock, and nev
 
 ```
 connection reader --+
-connection reader --+--> queue (1,024) --> engine thread --> log
+connection reader --+--> queue (4,000) --> engine thread --> log
 connection reader --+                           |
                                                 v
                               one stream per account, one for the feed, one for the door
@@ -444,7 +444,7 @@ connection reader --+                           |
                                    connection writers read from these
 ```
 
-**One engine thread** owns the log and the engine. It takes one command, then whatever else is already waiting, up to 1,000, and saves them together. It never waits for more, so a lone order is not delayed.
+**One engine thread** owns the log and the engine. It takes one command, then whatever else is already waiting, up to 4,000, and saves them together. It never waits for more, so a lone order is not delayed. The queue holds as many as a batch does: with a shorter one, a larger batch limit [changed little](benchmarks.md#bigger-batches). The largest command takes 57 bytes in a batch, so a full one stays far inside the 4 MiB a batch and a frame may hold.
 
 **Two threads per connection:** a reader and a writer.
 
@@ -462,7 +462,7 @@ connection reader --+                           |
 
 | What | Limit | Beyond it |
 |---|---|---|
-| Commands waiting for the engine | 1,024 | Readers stop reading, and TCP slows those clients down |
+| Commands waiting for the engine | 4,000 | Readers stop reading, and TCP slows those clients down |
 | A packet from a client | 1,024 bytes | The connection is closed |
 | Connections not yet logged in | 32 | The oldest is closed |
 | Connections per account | 4 | The login is refused |
