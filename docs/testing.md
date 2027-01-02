@@ -89,6 +89,7 @@ Set `OPENBELL_CRASH_SEED` to reuse a seed. It repeats the orders, but not the ex
 - `bins/exchange/src/cluster/tests.rs` drives the core thread alone, with a pretend second machine, a disk that answers when told and a clock moved by hand. One test for each rule.
 - `bins/exchange/tests/suite/cluster.rs` runs the real program three times over, with kills, `SIGSTOP`, lost folders, cut logs and midnight. One test runs three in one process with a failing disk. Its machines must know each other's ports before they start, so the test picks ports between 20,000 and 32,000. Linux gives ports from 32,768 up to other connections, and one of those could already be taken.
 - `wire.rs` checks the frames between machines.
+- The status port is tested in both files above, and `/api/machines` on three real machines in `bins/web/tests/suite/cluster.rs`.
 
 As above, **none of it is a power failure**, and all three machines run on one computer, so the network never splits or delays. The [simulator](raft.md) covers those for the rules, not for the driver.
 
@@ -168,6 +169,7 @@ Most of what matters is tested without a network. `simulation.rs` connects the b
 | `away.rs` | The exchange gone, silent, holding an order, losing it, and a new trading day |
 | `portfolio.rs` | 10,000 random trades, each portfolio compared with the engine's balances |
 | `units.rs` | Prices, the rate limit and the settings file |
+| `machines.rs` | Who leads and the last takeover, and who may ask |
 | `crash.rs` | The real program, killed at random moments while clicks are sent and sent again |
 | `real.rs` | The real exchange in place of the pretend one: a person and their bot trade, keep it past midnight, and every click trades once while the exchange is killed |
 
@@ -242,6 +244,7 @@ rustup toolchain install nightly-2026-12-15 --profile minimal --no-self-update
 | `ouch_inbound`, `ouch_outbound` | A decoded message survives encoding, and every field we keep is written where it was read |
 | `soup` | `PacketReader` gives the same packets wherever the stream is cut, and agrees with a simple splitter |
 | `peer` | A frame between machines that decodes encodes back to the same frame |
+| `status` | A status line that is read writes back to the same bytes |
 
 CI runs each target for 30 seconds. A failing input is saved under `fuzz/artifacts/`. Turn it into a regression test before fixing the bug.
 

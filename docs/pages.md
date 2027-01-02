@@ -1,6 +1,6 @@
 # The pages
 
-The pages in `web/` are what people see: a front page, the market with buying and selling, the portfolio, and the bot key. They get everything from two services: the [web service](web-service.md) for the login, orders and portfolios, and [market data](marketdata.md) for prices.
+The pages in `web/` are what people see: a front page, the market with buying and selling, the portfolio, the bot key, and the three machines. They get everything from two services: the [web service](web-service.md) for the login, orders and portfolios, and [market data](marketdata.md) for prices.
 
 | Address | What is there | Needs a login |
 |---|---|---|
@@ -8,6 +8,7 @@ The pages in `web/` are what people see: a front page, the market with buying an
 | `/market` | The terminal, with a buy and sell ticket when the market is the live one | Only to trade |
 | `/portfolio` | Your account and your bot's, waiting orders, today's trades | Yes |
 | `/bot` | Make, replace and switch off the bot's key | Yes |
+| `/machines` | Which of the [three machines](replication.md) leads, how far each has got, and the last takeover. It only shows | No |
 | `/login-failed` | Why a login did not finish. The web service sends the browser here | No |
 
 ## Running them
@@ -29,6 +30,8 @@ Open `http://127.0.0.1:5173`. To a browser `localhost` is a different origin, wh
 Without `bins/web/config.json`, the script starts no web service. The market can still be watched, and the pages say that the web service cannot be reached.
 
 The pages' server passes `/api`, with its WebSocket, and `/auth` on to the web service, so the browser sees one origin and the cookies work. `OPENBELL_WEB_PORT` changes where it passes them (7910), and `OPENBELL_PAGES_PORT` where it listens (5173). If you change the second, change `origin` in `config.json` too.
+
+To watch one machine take over from another, start the first terminal with `./scripts/market.sh --machines` instead, open `/machines`, and stop the leader with `kill` and the process id the script printed.
 
 ## Setting up logins
 
@@ -107,6 +110,10 @@ An order to trade now that is confirmed late takes its 5% limit from the price a
 ## The bot key
 
 The key is shown once. It is kept only in the memory of the open page, is gone when you leave the page, and is never written to the browser's storage.
+
+## The machines page
+
+While it is open it asks [`/api/machines`](web-service.md#watching-the-three-machines) again half a second after each answer. After 3 seconds without one, or after an answer it cannot read, it says the web service cannot be reached and takes the numbers away, so old ones never look current. Each state has a word and a mark as well as a border, and a screen reader is told when trading or the takeover changes, not each time a number does.
 
 ## Not checked
 
