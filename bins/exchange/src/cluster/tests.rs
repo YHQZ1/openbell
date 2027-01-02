@@ -4,6 +4,7 @@ use std::sync::mpsc::SyncSender;
 
 use openbell_engine::{ClientOrderId, TimeInForce};
 use openbell_protocol::itch::{Side, Symbol};
+use openbell_protocol::status::{Role, Status};
 use openbell_raft::{Append, Appended, Ballot, Batch as Numbers, Log, Mark};
 
 use openbell_sequencer::OsDisk;
@@ -456,6 +457,8 @@ fn losing_the_lead_closes_the_doors_and_drops_the_orders_waiting() {
             .iter()
             .any(|notice| notice.contains("not leading"))
     );
+    assert_eq!(says(&rig).role, Role::Following);
+    assert_eq!(says(&rig).term, newer);
 }
 
 #[test]
@@ -1039,6 +1042,9 @@ fn a_new_leader_with_much_to_apply_lets_nobody_in_until_it_has() {
     let requests: Vec<u32> = (1..=2_500).collect();
     rig.b_says(append(1, 0, 2_500, 0), orders(at(NOON), &requests));
 
+    rig.until("it leads", |rig| says(rig).role != Role::Following);
+    assert_eq!(says(&rig).role, Role::Leading);
+    assert!(!rig.gateway.is_open());
     rig.until("it opens its doors", |rig| rig.gateway.is_open());
 
     assert_eq!(rig.replies(), 2_500);
@@ -1277,4 +1283,92 @@ fn a_file_whose_last_message_has_another_term_is_not_sent() {
 
     assert_eq!(start.oldest, 3);
     assert!(numbers(&files, 1).is_empty());
+}
+
+fn says(rig: &Rig) -> Status {
+    *rig.driver.status.lock().unwrap()
+}
+
+#[test]
+fn it_publishes_its_name_role_term_and_how_far_it_has_got() {
+    let mut rig = Rig::new();
+    assert_eq!(
+        says(&rig),
+        Status {
+            machine: 0,
+            role: Role::Following,
+            term: 0,
+            saved: 0,
+            confirmed: 0,
+        }
+    );
+
+    rig.until("trading", |rig| says(rig).role == Role::Trading);
+    let before = says(&rig);
+    assert_eq!(before.term, rig.driver.raft.term());
+    rig.order(1);
+    rig.until("the reply", |rig| rig.replies() == 1);
+
+    assert_eq!(says(&rig).saved, before.saved + 1);
+    assert_eq!(says(&rig).confirmed, before.confirmed + 1);
+}
+
+#[test]
+fn a_message_counts_as_saved_only_once_the_disk_says_so() {
+    let mut rig = Rig::leader();
+    let before = says(&rig);
+    rig.saves_told = rig.saved_batches().len();
+    rig.batches_are_saved = false;
+
+    rig.order(1);
+    rig.until("the order is proposed", |rig| {
+        rig.saved_batches().len() > rig.saves_told
+    });
+    rig.for_a_while(Duration::from_millis(30));
+    assert_eq!(says(&rig).saved, before.saved);
+    assert_eq!(says(&rig).confirmed, before.confirmed);
+
+    rig.save_after(Duration::ZERO);
+    assert_eq!(says(&rig).saved, before.saved + 1);
+}
+
+#[test]
+fn what_is_removed_from_the_log_no_longer_counts_as_saved() {
+    let mut rig = Rig::new();
+    rig.batches_are_saved = false;
+    rig.b_says(append(1, 0, 2, 0), orders(at(NOON), &[1, 2]));
+    rig.turn().unwrap();
+    assert_eq!(says(&rig).saved, 0);
+
+    rig.b_says(append(2, 0, 1, 0), orders(at(NOON), &[3]));
+    rig.for_a_while(Duration::from_millis(30));
+
+    assert!(
+        rig.asked
+            .iter()
+            .any(|job| matches!(job, Job::Remove { from: 1, .. }))
+    );
+    assert_eq!(says(&rig).saved, 0);
+}
+
+#[test]
+fn someone_reading_the_status_slowly_does_not_hold_the_machine_up() {
+    let mut rig = Rig::leader();
+    let status = Arc::clone(&rig.driver.status);
+    let (let_go, waiting) = channel::<()>();
+    let (holding, held) = channel();
+    let reader = std::thread::spawn(move || {
+        let _slow = status.lock().unwrap();
+        holding.send(()).unwrap();
+        let _or_give_up = waiting.recv_timeout(AT_MOST * 2);
+    });
+    held.recv().unwrap();
+
+    let started = Instant::now();
+    rig.order(1);
+    rig.until("the reply", |rig| rig.replies() == 1);
+
+    assert!(started.elapsed() < AT_MOST);
+    let_go.send(()).unwrap();
+    reader.join().unwrap();
 }

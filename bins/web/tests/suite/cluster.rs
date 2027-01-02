@@ -85,6 +85,17 @@ impl Cluster {
         all.join(",")
     }
 
+    fn status_port(&self, machine: usize) -> u16 {
+        self.ports + 12 + u16::try_from(machine).unwrap()
+    }
+
+    fn status_addresses(&self) -> String {
+        let all: Vec<String> = (0..3)
+            .map(|machine| format!("127.0.0.1:{}", self.status_port(machine)))
+            .collect();
+        all.join(",")
+    }
+
     fn orders(&self) -> Machines {
         self.addresses(0).parse().unwrap()
     }
@@ -116,6 +127,7 @@ impl Cluster {
             .args(["--feed-port", &port(1)])
             .args(["--door-port", &port(2)])
             .args(["--machine", name, "--machines", &self.addresses(3)])
+            .args(["--status-port", &self.status_port(machine).to_string()])
             .stdout(Stdio::piped())
             .spawn()
             .unwrap();
@@ -722,4 +734,88 @@ async fn a_leader_killed_at_midnight_leaves_every_client_in_the_new_day() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_frozen_leader_is_left_after_a_few_seconds_of_silence() {
     trade_through(Blow::Freeze, 43_200, &[2_000], 10_000).await;
+}
+
+async fn watched_until(world: &World, what: &str, done: impl Fn(&Value) -> bool) -> Value {
+    let started = Instant::now();
+    loop {
+        let (status, seen) = Person::new(&world.url, &world.origin())
+            .get("/api/machines")
+            .await;
+        assert_eq!(status, 200, "{seen}");
+        let leaders = states(&seen).filter(|state| *state == "leader").count();
+        assert!(leaders <= 1, "two leaders shown: {seen}");
+        if done(&seen) {
+            return seen;
+        }
+        assert!(started.elapsed() < PATIENCE, "never {what}: {seen}");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+fn states(seen: &Value) -> impl Iterator<Item = &str> {
+    seen["machines"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|machine| machine["state"].as_str())
+}
+
+fn shown_leading(seen: &Value) -> Option<usize> {
+    (seen["trading"] == true)
+        .then(|| states(seen).position(|state| state == "leader"))
+        .flatten()
+}
+
+fn all_level(seen: &Value) -> bool {
+    shown_leading(seen).is_some()
+        && seen["machines"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|machine| machine["behind"] == 0)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_killed_and_then_a_frozen_leader_are_seen_to_be_taken_over_from() {
+    program();
+    let mut cluster = Cluster::start(43_200);
+    let world = World::with(|settings| {
+        settings["status"] = json!(cluster.status_addresses());
+    })
+    .await;
+    let names = ["A", "B", "C"];
+
+    let before = watched_until(&world, "all level", all_level).await;
+    let first = shown_leading(&before).unwrap();
+
+    cluster.kill(first);
+    let after = watched_until(&world, "a takeover from the killed leader", |seen| {
+        shown_leading(seen).is_some_and(|leader| leader != first)
+            && states(seen).nth(first) == Some("silent")
+    })
+    .await;
+    let second = shown_leading(&after).unwrap();
+    assert_eq!(after["takeover"]["from"], names[first]);
+    assert_eq!(after["takeover"]["to"], names[second]);
+    assert!(after["takeover"]["took_ms"].as_u64().unwrap() > 0);
+
+    cluster.come_back(first);
+    watched_until(&world, "the killed machine is level again", all_level).await;
+    cluster.freeze(second);
+    let frozen = watched_until(&world, "a takeover from the frozen leader", |seen| {
+        shown_leading(seen).is_some_and(|leader| leader != second)
+            && states(seen).nth(second) == Some("silent")
+    })
+    .await;
+    let third = shown_leading(&frozen).unwrap();
+    assert_eq!(frozen["takeover"]["from"], names[second]);
+
+    cluster.thaw();
+    let thawed = watched_until(&world, "the thawed machine follows", |seen| {
+        states(seen).nth(second) == Some("follower") && all_level(seen)
+    })
+    .await;
+    assert_eq!(shown_leading(&thawed), Some(third));
+    assert_eq!(thawed["takeover"], frozen["takeover"]);
 }

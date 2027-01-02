@@ -1,12 +1,14 @@
 import { useEffect, useRef } from 'react';
 import { pageFor, usePath } from '../app/router';
 import type { Desk } from '../account/desk';
+import type { MachinesStore } from '../account/machines';
 import type { Quotes } from '../account/quotes';
 import type { MarketSource } from '../market/types';
 import { noticeText } from '../view/words';
 import { BotPage } from './BotPage';
 import { Landing } from './Landing';
 import { LoginFailed } from './LoginFailed';
+import { MachinesPage } from './MachinesPage';
 import { Nav } from './Nav';
 import { NotFound } from './NotFound';
 import { PortfolioPage } from './PortfolioPage';
@@ -17,9 +19,10 @@ interface Props {
   readonly source: MarketSource;
   readonly desk: Desk;
   readonly quotes: Quotes | undefined;
+  readonly machines: MachinesStore;
 }
 
-export function App({ source, desk, quotes }: Props) {
+export function App({ source, desk, quotes, machines }: Props) {
   const page = pageFor(usePath());
   const notice = useDesk(desk, (state) => state.notice);
   const trouble = useDesk(desk, (state) => state.liveTrouble);
@@ -45,6 +48,7 @@ export function App({ source, desk, quotes }: Props) {
         {page === 'market' && <Terminal desk={desk} source={source} />}
         {page === 'portfolio' && <PortfolioPage desk={desk} quotes={quotes} />}
         {page === 'bot' && <BotPage desk={desk} />}
+        {page === 'machines' && <MachinesPage store={machines} />}
         {page === 'login-failed' && <LoginFailed />}
         {page === 'missing' && <NotFound />}
       </div>

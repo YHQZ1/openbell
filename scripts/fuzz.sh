@@ -31,7 +31,7 @@ frame() {
   message "$1" "$2"
 }
 
-targets=(parse frames ouch_inbound ouch_outbound soup peer)
+targets=(parse frames ouch_inbound ouch_outbound soup peer status)
 
 seeds=target/seeds
 for target in "${targets[@]}"; do
@@ -77,6 +77,8 @@ peer="$seeds/peer"
 { printf '\2' && zeros 8 && printf '\1' && zeros 24; } >"$peer/ask-vote"
 { printf '\4' && zeros 40 && printf '\0\1' && zeros 7 && printf '\1' && zeros 7 && printf '\1\0\0\0\1\1\65\114\31' && zeros 11 && printf '\1Z'; } >"$peer/append"
 { printf '\6' && zeros 16 && printf '\1' && zeros 16; } >"$peer/check"
+
+printf 'openbell 1 B trading 5 1234 1230\n' >"$seeds/status/line"
 
 cargo fuzz build --fuzz-dir .
 

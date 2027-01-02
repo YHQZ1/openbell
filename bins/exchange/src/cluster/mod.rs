@@ -1,18 +1,20 @@
 mod files;
 mod net;
 mod pace;
+mod status;
 #[cfg(test)]
 mod tests;
 
 use std::collections::{BTreeMap, VecDeque};
 use std::io::{self, Write};
 use std::net::{SocketAddr, TcpListener};
-use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel, sync_channel};
+use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use openbell_engine::{Account, Command, RULES_VERSION};
+use openbell_protocol::status::{Role, Status};
 use openbell_raft::{Action, Id, Message, Raft, Source};
 use openbell_sequencer::Disk;
 use sha2::{Digest, Sha256};
@@ -54,6 +56,7 @@ pub struct Cluster {
     pub listener: TcpListener,
     pub addresses: [SocketAddr; 3],
     pub notices: Notices,
+    pub status: Option<TcpListener>,
 }
 
 pub(crate) enum Event {
@@ -121,6 +124,9 @@ where
     let current = Arc::clone(&driver.current);
     let discarded_bytes = driver.discarded_bytes;
 
+    if let Some(listener) = cluster.status {
+        status::serve(listener, Arc::clone(&driver.status)).map_err(Error::Network)?;
+    }
     thread::Builder::new()
         .name("disk".into())
         .spawn(move || files.work(&work, |done| inbox.send(Event::Disk(done)).is_ok()))
@@ -195,6 +201,9 @@ struct Driver {
     loading: bool,
     held: [VecDeque<Message>; 3],
     pace: Pace,
+    writing: VecDeque<(u64, u64)>,
+    saved: u64,
+    status: Arc<Mutex<Status>>,
     waiting: Vec<Vec<u8>>,
 
     leading: bool,
@@ -250,6 +259,15 @@ impl Driver {
             loading: false,
             held: Default::default(),
             pace: Pace::new(Instant::now()),
+            writing: VecDeque::new(),
+            saved: start.end,
+            status: Arc::new(Mutex::new(Status {
+                machine: id.index(),
+                role: Role::Following,
+                term: 0,
+                saved: start.end,
+                confirmed: start.opening_through,
+            })),
             waiting: Vec::new(),
             leading: false,
             open: false,
@@ -260,6 +278,7 @@ impl Driver {
             warned_of_the_clock: None,
         };
         driver.apply_opening(&start.opening, start.day == today)?;
+        driver.publish();
         Ok(driver)
     }
 
@@ -331,7 +350,25 @@ impl Driver {
         } else {
             commands.try_iter().take(COMMANDS_WAITING).for_each(drop);
         }
+        self.publish();
         Ok(())
+    }
+
+    fn publish(&self) {
+        let role = match (self.leading, self.open) {
+            (true, true) => Role::Trading,
+            (true, false) => Role::Leading,
+            (false, _) => Role::Following,
+        };
+        if let Ok(mut status) = self.status.try_lock() {
+            *status = Status {
+                machine: self.id.index(),
+                role,
+                term: self.raft.term(),
+                saved: self.saved,
+                confirmed: self.committed,
+            };
+        }
     }
 
     fn now(&self) -> u64 {
@@ -369,6 +406,11 @@ impl Driver {
             Event::Peer(_, Frame::Hello(_)) | Event::Wake => {}
             Event::Disk(Done::Saved(ticket)) => {
                 self.pace.saved(ticket, Instant::now());
+                while let Some((_, through)) =
+                    self.writing.pop_front_if(|(first, _)| *first <= ticket)
+                {
+                    self.saved = through;
+                }
                 self.raft.saved(now, ticket, &mut actions);
             }
             Event::Disk(Done::Loaded {
@@ -473,6 +515,7 @@ impl Driver {
                     });
                     self.last = saved.last();
                     self.pace.asked(ticket, Instant::now());
+                    self.writing.push_back((ticket, self.last));
                     self.keep(Arc::clone(&saved));
                     self.ask(Job::Save {
                         batch: saved,
@@ -546,6 +589,10 @@ impl Driver {
         let removed = self.recent.split_off(&from);
         self.recent_bytes -= removed.values().map(|batch| batch.size()).sum::<usize>();
         self.last = from.saturating_sub(1);
+        self.saved = self.saved.min(self.last);
+        for (_, through) in &mut self.writing {
+            *through = (*through).min(self.last);
+        }
         self.generation += 1;
         self.loading = false;
         self.held.iter_mut().for_each(VecDeque::clear);

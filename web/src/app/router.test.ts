@@ -8,6 +8,7 @@ describe('addresses', () => {
     ['/market/', 'market'],
     ['/portfolio', 'portfolio'],
     ['/bot', 'bot'],
+    ['/machines', 'machines'],
     ['/login-failed', 'login-failed'],
     ['/Market', 'missing'],
     ['/bot/key', 'missing'],

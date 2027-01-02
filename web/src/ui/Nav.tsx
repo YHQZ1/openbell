@@ -10,6 +10,7 @@ const TABS = [
   { page: 'market', to: '/market', label: 'Market' },
   { page: 'portfolio', to: '/portfolio', label: 'Portfolio' },
   { page: 'bot', to: '/bot', label: 'Your bot' },
+  { page: 'machines', to: '/machines', label: 'Machines' },
 ] as const;
 
 export function Nav({ desk, page }: { readonly desk: Desk; readonly page: Page }) {

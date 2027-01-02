@@ -6,6 +6,7 @@ mod github;
 mod harness;
 mod keys;
 mod login;
+mod machines;
 mod portfolio;
 mod postgres;
 mod real;

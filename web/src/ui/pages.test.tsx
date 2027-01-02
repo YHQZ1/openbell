@@ -1,8 +1,18 @@
 import { act, Profiler } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ASK_EVERY_MS, createMachines } from '../account/machines';
 import type { Quotes } from '../account/quotes';
-import { account, event, ME, order, portfolio, testDesk } from '../account/testKit';
+import {
+  account,
+  event,
+  fakeClock,
+  fakeHttp,
+  ME,
+  order,
+  portfolio,
+  testDesk,
+} from '../account/testKit';
 import type { MarketSource, MarketState } from '../market/types';
 import { App } from './App';
 import { Ticket } from './Ticket';
@@ -76,12 +86,16 @@ const doing = async (run: () => unknown) => {
   });
 };
 
+const unwatched = () => createMachines(fakeHttp().http, fakeClock().delay);
+
 function open(path: string, quotes?: Quotes, changes: Partial<MarketState> = {}) {
   window.history.replaceState(null, '', path);
   const kit = testDesk();
   const market = fakeSource(changes);
   act(() => {
-    root.render(<App source={market.source} desk={kit.desk} quotes={quotes} />);
+    root.render(
+      <App source={market.source} desk={kit.desk} quotes={quotes} machines={unwatched()} />,
+    );
   });
   const answer = (at: string, status: number, body?: unknown) =>
     doing(() => kit.server.pending(at).answer(status, body));
@@ -136,7 +150,7 @@ const cost = () => all('.cost dd').map((found) => found.textContent);
 const said = () => find('.ticket .outcome').textContent;
 
 describe('getting around', () => {
-  it.each(['/', '/market', '/portfolio', '/bot', '/login-failed', '/nowhere'])(
+  it.each(['/', '/market', '/portfolio', '/bot', '/machines', '/login-failed', '/nowhere'])(
     'does not lay out %s twice by giving the page and its contents one class',
     async (path) => {
       const page = open(path);
@@ -264,13 +278,23 @@ describe('the ticket', () => {
     expect(find('.ticket').textContent).toContain('Log in to buy and sell with play money.');
     act(() => {
       root.render(
-        <App source={fakeSource({}, 'recorded').source} desk={page.desk} quotes={undefined} />,
+        <App
+          source={fakeSource({}, 'recorded').source}
+          desk={page.desk}
+          quotes={undefined}
+          machines={unwatched()}
+        />,
       );
     });
     expect(document.querySelector('.ticket')).toBeNull();
     act(() => {
       root.render(
-        <App source={fakeSource({}, 'simulated').source} desk={page.desk} quotes={undefined} />,
+        <App
+          source={fakeSource({}, 'simulated').source}
+          desk={page.desk}
+          quotes={undefined}
+          machines={unwatched()}
+        />,
       );
     });
     expect(document.querySelector('.ticket')).toBeNull();
@@ -650,5 +674,104 @@ describe('the bot page', () => {
     expect(text()).toContain('port 7900');
     expect(text()).toContain('SoupBinTCP');
     expect(text()).toContain('account number (1001)');
+  });
+});
+
+describe('the three machines', () => {
+  const A = { name: 'A', state: 'leader', term: 3, saved: 1_200, confirmed: 1_199, behind: 0 };
+  const B = { name: 'B', state: 'follower', term: 3, saved: 1_100, confirmed: 1_100, behind: 100 };
+  const C = { name: 'C', state: 'silent' };
+  const three = { watching: true, trading: true, machines: [A, B, C], takeover: null };
+
+  function watch() {
+    window.history.replaceState(null, '', '/machines');
+    const kit = testDesk();
+    const server = fakeHttp();
+    const clock = fakeClock();
+    const machines = createMachines(server.http, clock.delay);
+    act(() => {
+      root.render(
+        <App source={fakeSource().source} desk={kit.desk} quotes={undefined} machines={machines} />,
+      );
+    });
+    const answer = (status: number, body?: unknown) =>
+      doing(() => server.pending('/api/machines').answer(status, body));
+    const next = () => doing(() => clock.pass(ASK_EVERY_MS));
+    return { server, clock, answer, next };
+  }
+
+  const cards = () => all('.machine').map((card) => card.textContent);
+  const verdict = () => find('.verdict').textContent;
+
+  it('shows what each machine does and how far it has got, without a login', async () => {
+    const page = watch();
+    expect(verdict()).toBe('Loading…');
+
+    await page.answer(200, three);
+
+    expect(document.title).toBe('Openbell · three machines');
+    expect(find('h1').textContent).toBe('The three machines');
+    expect(verdict()).toContain('The exchange is trading.');
+    expect(verdict()).toContain('No takeover seen');
+    expect(cards()).toEqual([
+      'Machine A★ LeadsTerm3Last saved message1,200Last confirmed message1,199The others are measured against it',
+      'Machine B● FollowsTerm3Last saved message1,100Last confirmed message1,100100 messages behind the leader',
+      'Machine C✕ Does not answer',
+    ]);
+    expect(find('.machine [aria-hidden]').textContent).toBe('★');
+    expect(text()).toContain('two of the three machines have saved it');
+    expect(all('.machines button')).toHaveLength(0);
+  });
+
+  it('follows a takeover, announcing it without announcing every number', async () => {
+    const page = watch();
+    await page.answer(200, three);
+    await page.next();
+
+    await page.answer(200, {
+      watching: true,
+      trading: true,
+      machines: [{ name: 'A', state: 'silent' }, { ...B, state: 'leader', behind: 0 }, C],
+      takeover: { from: 'A', to: 'B', took_ms: 640, at: 0 },
+    });
+
+    expect(find('.verdict').getAttribute('role')).toBe('status');
+    expect(verdict()).toContain('from machine A to machine B, in 0.6 seconds');
+    expect(find('.machine-list').closest('[role="status"], [aria-live]')).toBeNull();
+    expect(cards()[0]).toBe('Machine A✕ Does not answer');
+    expect(cards()[1]).toContain('★ Leads');
+  });
+
+  it('says so when there is one machine, and draws no empty boxes', async () => {
+    const page = watch();
+
+    await page.answer(200, { watching: false });
+
+    expect(verdict()).toContain('There are not three machines to watch');
+    expect(verdict()).toContain('./scripts/market.sh --machines');
+    expect(all('.machine')).toHaveLength(0);
+  });
+
+  it('says when the web service cannot be reached, and takes the numbers away', async () => {
+    const page = watch();
+    await page.answer(200, three);
+    await page.next();
+
+    await page.answer(502);
+
+    expect(verdict()).toContain('The web service cannot be reached');
+    expect(all('.machine')).toHaveLength(0);
+  });
+
+  it('is reached from the top of every page, and stops asking once left', async () => {
+    const page = watch();
+    await page.answer(200, three);
+    expect(find('nav a[aria-current="page"]').textContent).toBe('Machines');
+
+    await follow('Your bot');
+    await page.next();
+    await page.next();
+
+    expect(page.server.requests).toHaveLength(1);
   });
 });

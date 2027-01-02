@@ -43,9 +43,11 @@ addresses() {
 orders=$(addresses 7900)
 feed=$(addresses 7901)
 door=$(addresses 7902)
+status=$(addresses 7903)
 if [ -f "$own_web" ]; then
   override=()
-  if [ "$machines" = 3 ] || [ "$offset" != 0 ]; then override=("$door" "$feed"); fi
+  if [ "$offset" != 0 ]; then override=("$door" "$feed"); fi
+  if [ "$machines" = 3 ]; then override=("$door" "$feed" "$status"); fi
   (umask 077 && node web/tools/webConfig.js "$own_web" "$config" ${override[@]+"${override[@]}"} >"$web_config")
   chmod 600 "$web_config"
 fi
@@ -76,6 +78,7 @@ else
       --port "$((7900 + 20 * machine + offset))" \
       --feed-port "$((7901 + 20 * machine + offset))" \
       --door-port "$((7902 + 20 * machine + offset))" \
+      --status-port "$((7903 + 20 * machine + offset))" \
       --machine "$name" --machines "$between" &
     exchanges+=("$!")
     started+=("$!")

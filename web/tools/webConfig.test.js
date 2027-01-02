@@ -35,6 +35,13 @@ describe("the web service's config", () => {
     expect([merged.door.address, merged.feed.address]).toEqual([addresses.door, addresses.feed]);
   });
 
+  it('watches the machines only when it is told where they are', () => {
+    const status = '127.0.0.1:1,127.0.0.1:2,127.0.0.1:3';
+    expect(webConfig(own, exchange, { status }).status).toBe(status);
+    expect(webConfig(own, exchange)).not.toHaveProperty('status');
+    expect(webConfig({ ...own, status }, exchange).status).toBe(status);
+  });
+
   it('refuses an exchange with no door and a config with no address', () => {
     expect(() => webConfig(own, { feed: exchange.feed })).toThrow('no "door"');
     expect(() => webConfig({ ...own, feed: undefined }, exchange)).toThrow('feed.address');
@@ -53,6 +60,12 @@ describe("the web service's config", () => {
     writeFileSync(exchangePath, JSON.stringify(exchange));
     const printed = execFileSync('node', [script, ownPath, exchangePath], { encoding: 'utf8' });
     expect(JSON.parse(printed).door.password).toBe('doorpass');
+    const three = [script, ownPath, exchangePath, 'a:1', 'a:2', 'a:3'];
+    expect(JSON.parse(execFileSync('node', three, { encoding: 'utf8' }))).toMatchObject({
+      door: { address: 'a:1' },
+      feed: { address: 'a:2' },
+      status: 'a:3',
+    });
 
     writeFileSync(ownPath, '{"github": "secret-value",');
     const failed = spawnSync('node', [script, ownPath, exchangePath], { encoding: 'utf8' });

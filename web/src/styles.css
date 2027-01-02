@@ -950,6 +950,70 @@ thead th {
   margin: 4px 0 14px;
 }
 
+.machines {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-width: 1000px;
+  padding: 40px 32px;
+}
+
+.verdict {
+  display: grid;
+  gap: 4px;
+}
+
+.verdict .trading {
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.machine-list {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  list-style: none;
+}
+
+.machine {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  border: 2px solid var(--line);
+  border-radius: 4px;
+  background: var(--panel);
+}
+
+.machine.leader {
+  border-color: var(--text);
+}
+
+.machine.silent {
+  border-style: dashed;
+  border-color: var(--muted);
+  background: none;
+}
+
+.machine h2 {
+  padding: 0;
+}
+
+.machine .role {
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.machine dl div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.machine dt {
+  color: var(--muted);
+}
+
 .bot {
   display: flex;
   flex-direction: column;
@@ -1038,9 +1102,14 @@ thead th {
     padding-inline: 16px;
   }
 
+  .machine-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .message,
   .hero,
   .bot,
+  .machines,
   .holdings,
   .side-column,
   .past {

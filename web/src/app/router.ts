@@ -1,12 +1,14 @@
 import { useSyncExternalStore } from 'react';
 
-export type Page = 'landing' | 'market' | 'portfolio' | 'bot' | 'login-failed' | 'missing';
+export type Page =
+  'landing' | 'market' | 'portfolio' | 'bot' | 'machines' | 'login-failed' | 'missing';
 
 const PAGES: Record<string, Page> = {
   '/': 'landing',
   '/market': 'market',
   '/portfolio': 'portfolio',
   '/bot': 'bot',
+  '/machines': 'machines',
   '/login-failed': 'login-failed',
 };
 
