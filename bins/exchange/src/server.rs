@@ -13,10 +13,8 @@ use crate::clock::Day;
 use crate::cluster::{self, Cluster};
 use crate::config::{Config, ConfigError};
 use crate::gateway::{Gateway, Port, Take};
-use crate::market::{Market, Started};
+use crate::market::{COMMANDS_WAITING, Market, Started};
 use crate::today::Current;
-
-const COMMANDS_WAITING: usize = 1_024;
 
 pub type Clock = Box<dyn FnMut() -> u64 + Send>;
 

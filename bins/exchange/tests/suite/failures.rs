@@ -241,7 +241,7 @@ fn after_a_failed_sync_nothing_more_is_confirmed() {
 
 #[test]
 fn a_burst_larger_than_the_queue_loses_nothing() {
-    const ORDERS: u32 = 3_000;
+    const ORDERS: u32 = 10_000;
     let home = Home::new();
     let switch = Switch::default();
     let server = serve(
@@ -257,7 +257,7 @@ fn a_burst_larger_than_the_queue_loses_nothing() {
     let sender = thread::spawn(move || {
         for user_ref in 1..=ORDERS {
             let mut message = Vec::new();
-            buy(user_ref).encode(&mut message);
+            enter(user_ref, Side::Buy, 1, "AAPL", 10_000, TimeInForce::Day).encode(&mut message);
             let packet = encode(&ClientPacket::UnsequencedData(&message));
             (&sending).write_all(&packet).unwrap();
         }
@@ -406,7 +406,7 @@ fn nothing_is_said_of_a_new_account_until_it_is_saved() {
 #[test]
 fn orders_already_received_from_a_bot_are_dropped_when_its_key_is_switched_off() {
     const ALICE: u32 = 1_000;
-    const WAITING: u32 = 1_024;
+    const WAITING: u32 = 4_000;
     const MARKER: Told = Told::Joined(5_000, 1);
     let home = Home::with_config(DOOR);
     let switch = Switch::default();

@@ -1,16 +1,30 @@
 use std::io::Read;
 use std::process::{Command as Process, Stdio};
 
-use openbell_engine::{Command, RULES_VERSION};
+use openbell_engine::{Account, ClientOrderId, Command, RULES_VERSION};
 use openbell_protocol::itch::Side;
 use openbell_protocol::ouch::TimeInForce;
 use openbell_sequencer::{Entry, Header, Log};
 
 use crate::common::{
-    BINARY, Client, Exchange, FEED, Home, USERS, config_text, enter, rebuild, replace,
+    BINARY, Client, Exchange, FEED, Home, USERS, config_text, enter, rebuild, replace, symbol,
 };
 
 const DAY: TimeInForce = TimeInForce::Day;
+const LARGE_BATCH: u32 = 10_000;
+
+fn resting_order(request: u32) -> Command {
+    Command::Enter {
+        account: Account(1),
+        request,
+        side: Side::Buy,
+        shares: 1,
+        symbol: symbol("AAPL"),
+        price: 100,
+        time_in_force: openbell_engine::TimeInForce::Day,
+        client_order_id: ClientOrderId([b' '; 14]),
+    }
+}
 
 #[test]
 fn a_restart_gives_the_same_state_replies_and_feed() {
@@ -182,4 +196,48 @@ fn an_unfinished_last_batch_is_cut_off_and_the_rest_replayed() {
     assert_eq!(exchange.replayed, count);
     let asha = Client::join(exchange.orders, USERS[0], 0);
     assert_eq!(asha.sequence, 1);
+}
+
+#[test]
+fn a_log_with_batches_of_thousands_of_messages_is_replayed_whole() {
+    let home = Home::new();
+    let mut exchange = home.start();
+    let setup = exchange.replayed;
+    exchange.kill();
+    let header = Header {
+        trading_day: home.day.number(),
+        rules_version: RULES_VERSION,
+    };
+    let mut log = Log::open(&home.log(), header).unwrap();
+    for batch in 0..2 {
+        let orders: Vec<Vec<u8>> = (1..=LARGE_BATCH)
+            .map(|number| {
+                let mut bytes = Vec::new();
+                resting_order(batch * LARGE_BATCH + number).encode(&mut bytes);
+                bytes
+            })
+            .collect();
+        let entries: Vec<Entry<'_>> = orders
+            .iter()
+            .map(|bytes| Entry {
+                time: home.at("120000"),
+                bytes,
+            })
+            .collect();
+        log.append(1, &entries).unwrap();
+    }
+    drop(log);
+    let rebuilt = rebuild(&home.log(), home.day);
+
+    let mut process = Process::new(BINARY);
+    process.args(home.arguments());
+    let exchange = Exchange::spawn(process).ready();
+
+    assert_eq!(exchange.replayed, setup + u64::from(2 * LARGE_BATCH));
+    assert_eq!(
+        exchange.state,
+        format!("{:016x}", rebuilt.engine.fingerprint())
+    );
+    let asha = Client::join(exchange.orders, USERS[0], 0);
+    assert_eq!(asha.sequence, u64::from(2 * LARGE_BATCH));
 }

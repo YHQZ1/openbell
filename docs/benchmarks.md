@@ -280,7 +280,7 @@ Every order in every run was answered, and none was rejected. After each run the
 | Encoding and storing replies and the feed | 6% |
 | Everything else, including reading the clock and writing | 6% |
 
-**Explanation, fitting the figures but not tested by a change:** a batch holds at most [1,000 messages](code-guide.md#threads-and-queues) and the next cannot start until the disk confirms it. At about [2.6 ms a sync](#appending-to-the-log), that alone allows at most 385,000 a second, before any matching. So the disk wait and the batch limit set the ceiling. A larger limit would be the first experiment. It is not made here.
+**Explanation:** a batch held at most 1,000 messages and the next cannot start until the disk confirms it, which at about [2.6 ms a sync](#appending-to-the-log) allows at most 385,000 a second. [Raising the limit](#bigger-batches) showed this to be part of the answer. The tables above were measured with the limit of 1,000.
 
 ## Three machines under load
 
@@ -316,6 +316,117 @@ Every order was answered and every check passed.
 - **Three machines confirm about 125,000 orders a second** here and no more than about 128,000. With 8 clients 125,000 was kept up in 2 passes of 3.
 - **The exchange is the limit, not the load test**, which sends 150,000 a second to one machine without falling behind.
 - **A confirmation takes about 20 ms, against 2.4 ms** on one machine. The three copies share one disk and one set of cores, so their syncs wait for each other. Separate computers would not share them, and would add a network.
+
+## Bigger batches
+
+The first change of [stage 4](stage-4-fast-and-big.md#1-bigger-batches). The code before it saves at most 1,000 orders in a batch, with 1,024 waiting for the engine. The code after it allows 4,000 of each.
+
+### What each limit did
+
+Found with a scratch copy that read the limits from its environment: three passes of 5 seconds, 8 clients, on battery.
+
+| One machine | p99 at 300,000 a second, ms | Kept up at 400,000 |
+|---|---|---|
+| Neither changed | 101 to 145 | 0 of 3 |
+| Batch 4,000 only | 39 to 64 | 0 of 3 |
+| Queue 16,384 only | 70 to 183 | 0 of 3 |
+| Both 2,000 | 14 to 24 | 0 of 3 |
+| **Both 4,000** | **12 to 14** | **3 of 3** |
+| Both 10,000 | 22 to 30 | 2 of 3 |
+| Both 20,000 | 11 to 19 | 1 of 3 |
+
+| Three machines | Kept up at 200,000 | Answered a second at 200,000 |
+|---|---|---|
+| Nothing changed | 0 of 3 | 129,000 to 134,000 |
+| Unapplied messages allowed: 40,000, not 10,000 | 0 of 3 | 122,000 to 141,000 |
+| Unsaved batches allowed: 4, not 2 | 0 of 3 | 130,000 to 136,000 |
+| **Batch and queue 4,000** | **3 of 3** | 199,000 |
+| Batch and queue 4,000, unapplied 40,000 | 2 of 3 | 198,000 to 199,000 |
+| All four | 1 of 3 | 197,000 to 199,000 |
+
+- **The batch limit was part of it and not all.** Neither it nor the queue helped much alone. A likely reason: with a queue of 1,024, the engine finds about that many waiting, whatever a batch may hold.
+- **The other two limits were left alone.** Neither helped, and more unsaved batches made delays worse.
+
+### Before and after
+
+The two versions took turns on each command, three passes, 5 seconds a run, new orders only. The middle pass is shown, in milliseconds.
+
+```bash
+./target/release/openbell-load --machines 1 --rates 1000,100000,200000,300000,400000,500000 --clients 2,8 --seconds 5
+```
+
+```bash
+./target/release/openbell-load --machines 3 --rates 1000,100000,125000,150000,200000,250000 --clients 2,8 --seconds 5
+```
+
+The Mac was on battery, with another copy of the exchange (three machines, bots and a viewer service) running, a system Bluetooth process holding about one core, and other apps open. It was slower for much of this than earlier the same day: the code before the change stopped near 82,000 a second on three machines with 2 clients, against about 125,000 [before](#three-machines-under-load). Compare the rows with each other, not with other tables.
+
+| Machines | Clients | Orders a second | Code | Answered a second | Median | p99 | p99 lowest to highest | p99.9 | Max | Sent late p99 | Kept up |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | 2 | 1,000 | before | 998 | 6.7 | 11.1 | 9.1 to 11.8 | 16.5 | 19.9 | 0.97 | 3 of 3 |
+| 1 | 2 | 1,000 | after | 999 | 6.7 | 12.0 | 8.8 to 12.1 | 17.9 | 20.3 | 0.98 | 3 of 3 |
+| 1 | 2 | 100,000 | before | 99,864 | 6.2 | 12.3 | 6.0 to 12.8 | 18.3 | 21.3 | 0.03 | 3 of 3 |
+| 1 | 2 | 100,000 | after | 99,891 | 6.2 | 11.8 | 6.1 to 12.2 | 18.0 | 20.4 | 0.03 | 3 of 3 |
+| 1 | 2 | 200,000 | before | 199,818 | 6.7 | 26.0 | 10.2 to 26.8 | 32.8 | 37.1 | 0.03 | 3 of 3 |
+| 1 | 2 | 200,000 | after | 199,768 | 6.4 | 13.5 | 12.3 to 13.5 | 22.4 | 25.2 | 0.03 | 3 of 3 |
+| 1 | 2 | 300,000 | before | 191,196 | 1,363 | 2,826 | 23.1 to 2,971 | 2,860 | 2,864 | 2,456.00 | 1 of 3 |
+| 1 | 2 | 300,000 | after | 299,632 | 8.0 | 17.3 | 12.1 to 18.5 | 28.3 | 32.3 | 1.02 | 3 of 3 |
+| 1 | 2 | 400,000 | before | 193,416 | 2,710 | 5,283 | 827 to 5,421 | 5,342 | 5,345 | 5,056.16 | 0 of 3 |
+| 1 | 2 | 400,000 | after | 399,487 | 8.9 | 22.4 | 20.4 to 25.4 | 33.0 | 34.5 | 10.15 | 3 of 3 |
+| 1 | 2 | 500,000 | before | 195,135 | 3,912 | 7,734 | 2,303 to 7,757 | 7,811 | 7,815 | 7,455.78 | 0 of 3 |
+| 1 | 2 | 500,000 | after | 499,111 | 10.0 | 30.3 | 23.4 to 30.5 | 35.0 | 37.1 | 13.65 | 3 of 3 |
+| 1 | 8 | 1,000 | before | 998 | 6.3 | 10.9 | 10.7 to 13.7 | 14.4 | 16.1 | 3.91 | 3 of 3 |
+| 1 | 8 | 1,000 | after | 998 | 5.4 | 12.8 | 10.8 to 16.8 | 18.4 | 22.4 | 3.98 | 3 of 3 |
+| 1 | 8 | 100,000 | before | 99,940 | 3.3 | 6.5 | 6.4 to 12.6 | 11.1 | 14.8 | 0.07 | 3 of 3 |
+| 1 | 8 | 100,000 | after | 99,929 | 3.8 | 6.5 | 6.4 to 12.1 | 12.7 | 17.3 | 0.08 | 3 of 3 |
+| 1 | 8 | 200,000 | before | 199,859 | 4.1 | 34.6 | 22.2 to 46.5 | 58.6 | 75.6 | 0.72 | 3 of 3 |
+| 1 | 8 | 200,000 | after | 199,846 | 4.0 | 9.8 | 7.7 to 26.4 | 20.1 | 26.1 | 0.10 | 3 of 3 |
+| 1 | 8 | 300,000 | before | 299,690 | 7.3 | 167 | 91.7 to 4,007 | 184 | 192 | 0.49 | 1 of 3 |
+| 1 | 8 | 300,000 | after | 299,622 | 5.2 | 18.7 | 12.8 to 36.6 | 38.8 | 50.3 | 1.37 | 3 of 3 |
+| 1 | 8 | 400,000 | before | 347,927 | 543 | 1,324 | 841 to 6,213 | 1,358 | 1,397 | 920.82 | 0 of 3 |
+| 1 | 8 | 400,000 | after | 399,179 | 8.3 | 161 | 84.9 to 223 | 250 | 263 | 44.77 | 1 of 3 |
+| 1 | 8 | 500,000 | before | 303,698 | 1,727 | 3,380 | 2,860 to 8,994 | 3,397 | 3,404 | 2,900.61 | 0 of 3 |
+| 1 | 8 | 500,000 | after | 496,169 | 16.3 | 223 | 194 to 339 | 253 | 264 | 89.04 | 0 of 3 |
+| 1 | 32 | 300,000 | before | 299,641 | 19.8 | 220 | 154 to 3,524 | 389 | 438 | 1.58 | 0 of 3 |
+| 1 | 32 | 300,000 | after | 299,661 | 5.7 | 55.1 | 23.7 to 216 | 67.8 | 90.3 | 1.82 | 2 of 3 |
+| 1 | 32 | 400,000 | before | 300,103 | 855 | 2,182 | 2,131 to 6,206 | 2,515 | 2,556 | 569.72 | 0 of 3 |
+| 1 | 32 | 400,000 | after | 398,848 | 23.3 | 536 | 328 to 588 | 679 | 729 | 57.94 | 0 of 3 |
+| 3 | 2 | 1,000 | before | 991 | 37.1 | 57.9 | 47.2 to 96.0 | 65.9 | 67.9 | 0.97 | 3 of 3 |
+| 3 | 2 | 1,000 | after | 995 | 45.9 | 65.0 | 39.1 to 88.3 | 68.3 | 72.3 | 0.97 | 3 of 3 |
+| 3 | 2 | 100,000 | before | 82,756 | 504 | 1,072 | 63.5 to 1,165 | 1,080 | 1,085 | 436.02 | 1 of 3 |
+| 3 | 2 | 100,000 | after | 99,387 | 30.4 | 49.1 | 31.3 to 119 | 52.2 | 52.9 | 0.02 | 2 of 3 |
+| 3 | 2 | 125,000 | before | 82,626 | 1,296 | 2,567 | 115 to 2,598 | 2,583 | 2,588 | 1,636.84 | 0 of 3 |
+| 3 | 2 | 125,000 | after | 124,282 | 31.0 | 46.0 | 32.3 to 62.9 | 52.1 | 54.6 | 0.02 | 3 of 3 |
+| 3 | 2 | 150,000 | before | 82,295 | 2,066 | 4,083 | 476 to 4,144 | 4,115 | 4,121 | 3,160.58 | 0 of 3 |
+| 3 | 2 | 150,000 | after | 149,105 | 34.9 | 55.9 | 46.0 to 80.6 | 59.9 | 61.6 | 0.02 | 3 of 3 |
+| 3 | 2 | 200,000 | before | 82,216 | 3,612 | 7,113 | 3,003 to 7,181 | 7,166 | 7,171 | 6,461.63 | 0 of 3 |
+| 3 | 2 | 200,000 | after | 198,894 | 30.8 | 49.5 | 44.9 to 66.9 | 54.2 | 56.8 | 0.03 | 3 of 3 |
+| 3 | 2 | 250,000 | before | 82,052 | 5,116 | 10,179 | 5,051 to 10,218 | 10,233 | 10,240 | 9,381.93 | 0 of 3 |
+| 3 | 2 | 250,000 | after | 248,549 | 23.6 | 59.0 | 50.5 to 116 | 62.9 | 66.6 | 1.77 | 2 of 3 |
+| 3 | 8 | 1,000 | before | 990 | 36.4 | 65.6 | 65.0 to 80.2 | 73.4 | 78.4 | 4.38 | 3 of 3 |
+| 3 | 8 | 1,000 | after | 988 | 27.5 | 91.2 | 58.0 to 131 | 95.7 | 97.1 | 3.55 | 2 of 3 |
+| 3 | 8 | 100,000 | before | 99,156 | 49.9 | 75.1 | 39.0 to 1,189 | 78.9 | 81.2 | 0.09 | 2 of 3 |
+| 3 | 8 | 100,000 | after | 99,622 | 17.9 | 32.2 | 28.1 to 61.1 | 45.5 | 50.5 | 0.09 | 3 of 3 |
+| 3 | 8 | 125,000 | before | 123,964 | 48.9 | 202 | 34.4 to 2,774 | 243 | 254 | 29.01 | 1 of 3 |
+| 3 | 8 | 125,000 | after | 124,451 | 23.2 | 47.0 | 44.5 to 51.8 | 55.7 | 58.9 | 0.11 | 3 of 3 |
+| 3 | 8 | 150,000 | before | 131,597 | 341 | 810 | 786 to 4,217 | 845 | 855 | 0.13 | 0 of 3 |
+| 3 | 8 | 150,000 | after | 149,411 | 21.6 | 42.5 | 42.3 to 67.5 | 48.1 | 52.0 | 0.14 | 3 of 3 |
+| 3 | 8 | 200,000 | before | 127,891 | 1,306 | 2,992 | 2,892 to 7,189 | 3,060 | 3,072 | 1,325.58 | 0 of 3 |
+| 3 | 8 | 200,000 | after | 199,015 | 20.8 | 58.9 | 41.1 to 196 | 81.2 | 98.5 | 0.22 | 2 of 3 |
+| 3 | 8 | 250,000 | before | 124,866 | 2,378 | 5,056 | 4,946 to 10,070 | 5,136 | 5,146 | 3,372.18 | 0 of 3 |
+| 3 | 8 | 250,000 | after | 248,504 | 29.5 | 263 | 257 to 560 | 295 | 321 | 19.68 | 0 of 3 |
+
+Every order in every run was answered and every check passed.
+
+- **One machine** keeps up with 500,000 a second with 2 clients and 300,000 with 8, in all three passes. Before: 200,000 with either.
+- **Three machines** keep up with 200,000 a second with 2 clients and 150,000 with 8, in all three passes. Before, 1,000 and 50,000 were the only rates kept up every time with 2 clients.
+- **At 100,000 a second p99 is no worse**: 11.8 ms against 12.3 with 2 clients and 6.5 against 6.5 with 8 on one machine. On three machines, over these passes and four more at that rate, the middle p99 was 49 ms against 64 with 2 clients and 32 against 55 with 8.
+- **At 1,000 a second the table shows three machines slower after the change.** That was the order of running: 32 more runs with the order swapped each time gave a median of 20.1 ms after and 19.1 before, and p99 34 and 32. Neither limit is ever reached at that rate.
+- **50,000 a second** was also run and was kept up by both.
+
+### What limits it now
+
+`sample` watched one machine for 4 seconds while it answered about 680,000 a second, in a run of 700,000. Of the engine thread's samples: matching (`Engine::apply`) 53%, waiting for the disk 34%, handing replies to the streams 7%, the rest 6%. Before the change, at a lower load, the disk was 76% and matching 12%.
 
 ## Killing leaders under load
 
@@ -356,6 +467,8 @@ The [testing page](testing.md#killing-leaders-under-load) says what is checked, 
 - **A late login followed a late leader.** In each of the 10 the new leader printed that it was leading just before the clients were in.
 - **In the 6 late ones the term had risen by more than one for the kill.** A term is Raft's count of elections, so a first election probably chose nobody and a second wait followed. The machines print nothing about a failed election, so this is read from the numbers. One of the other 4 also shows a higher term, which this reading does not explain.
 - **The second part is the backlog.** A takeover is only counted once an order sent after the kill is accepted, and the orders without an answer go first. That took 55 ms in the median takeover. Why it took about half a second in some was not found.
+
+**Run again with [batches of 4,000](#bigger-batches), this time on battery:** 60 leader kills at 100,000 a second (seed 20270201) and 24 at 160,000 (seed 20270202), with 19 and 7 follower kills. Every check passed. The slowest takeover was 849 ms and 1,157 ms, and every killed machine caught up within 2.4 seconds.
 
 ### What these figures do not show
 

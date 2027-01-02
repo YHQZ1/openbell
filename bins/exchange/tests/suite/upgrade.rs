@@ -189,3 +189,14 @@ fn a_version_one_log_that_lost_its_opening_is_given_the_setup_again() {
     let commands = rebuild(&home.log(), home.day).commands;
     assert_eq!(commands.last(), Some(&Command::OpenMarket));
 }
+
+#[test]
+fn a_log_written_by_version_0_3_0_replays_to_the_state_it_had_then() {
+    let home = Home::new();
+    std::fs::write(home.log(), include_bytes!("../fixtures/v0.3.0.log")).unwrap();
+
+    let exchange = home.start();
+
+    assert_eq!(exchange.replayed, 300);
+    assert_eq!(exchange.state, "fbdf06884a5b9a0b");
+}

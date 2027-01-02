@@ -84,6 +84,13 @@ OPENBELL_CRASH_ROUNDS=1500 cargo test --release -p openbell-exchange --test suit
 
 Set `OPENBELL_CRASH_SEED` to reuse a seed. It repeats the orders, but not the exact moments of the kills.
 
+## Large batches and older logs
+
+- **A full batch of the longest message** fits in the log and in one frame between machines, and is read back whole.
+- **A log with batches of 10,000 messages** replays on one machine to the same state. No exchange writes batches that large, so a future limit has room.
+- **A log written by version 0.3.0**, kept in `bins/exchange/tests/fixtures/`, replays to the state that version printed. It holds 300 orders from two accounts.
+- **What is waiting goes into as few batches as can hold it**, on one machine and on three, and a lone order is saved at once.
+
 ## Tests for three machines
 
 - `bins/exchange/src/cluster/tests.rs` drives the core thread alone, with a pretend second machine, a disk that answers when told and a clock moved by hand. One test for each rule.

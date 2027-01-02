@@ -122,7 +122,7 @@ impl Rig {
         let (b, to_b) = sync_channel(1_024);
         let (c, to_c) = sync_channel(1_024);
         let (inbox, events) = sync_channel(1_024);
-        let (orders, commands) = sync_channel(1_024);
+        let (orders, commands) = sync_channel(2 * MOST_IN_A_BATCH);
         Self {
             driver,
             gateway,
@@ -1144,6 +1144,162 @@ fn no_more_orders_are_taken_while_too_many_are_uncommitted() {
 
     rig.driver.last = last;
     rig.until("the reply", |rig| rig.replies() == 1);
+}
+
+#[test]
+fn a_lone_order_is_saved_on_the_turn_it_arrives() {
+    let mut rig = Rig::leader();
+    rig.asked.clear();
+
+    rig.order(1);
+    rig.turn().unwrap();
+
+    assert_eq!(rig.saved_batches().len(), 1);
+    assert_eq!(rig.saved_batches()[0].entries.len(), 1);
+}
+
+#[test]
+fn what_is_waiting_goes_into_one_batch_up_to_the_most_it_holds() {
+    let mut rig = Rig::leader();
+    rig.asked.clear();
+
+    for request in 1..=MOST_IN_A_BATCH as u32 + 5 {
+        rig.order(request);
+    }
+    rig.until("both are proposed", |rig| rig.saved_batches().len() == 2);
+
+    let sizes: Vec<usize> = rig
+        .saved_batches()
+        .iter()
+        .map(|batch| batch.entries.len())
+        .collect();
+    assert_eq!(sizes, [MOST_IN_A_BATCH, 5]);
+    rig.until("all are answered", |rig| {
+        rig.replies() == MOST_IN_A_BATCH as u64 + 5
+    });
+}
+
+fn longest_message() -> Vec<u8> {
+    let account = Account(u32::MAX);
+    let symbol = Symbol(*b"AAPL    ");
+    let client_order_id = ClientOrderId([b'x'; 14]);
+    let time_in_force = TimeInForce::Day;
+    let (request, shares, price, amount) = (u32::MAX, u32::MAX, u64::MAX, u64::MAX);
+    [
+        Command::AddStock { symbol },
+        Command::OpenAccount { account },
+        Command::Join { account, amount },
+        Command::DepositCash { account, amount },
+        Command::DepositShares {
+            account,
+            symbol,
+            shares: amount,
+        },
+        Command::OpenMarket,
+        Command::CloseMarket,
+        Command::Enter {
+            account,
+            request,
+            side: Side::Buy,
+            shares,
+            symbol,
+            price,
+            time_in_force,
+            client_order_id,
+        },
+        Command::Replace {
+            account,
+            original: request,
+            request,
+            shares,
+            price,
+            time_in_force,
+            client_order_id,
+        },
+        Command::Cancel {
+            account,
+            request,
+            shares,
+        },
+        Command::Refuse {
+            account,
+            request,
+            reason: u16::MAX,
+            client_order_id,
+        },
+    ]
+    .into_iter()
+    .map(|command| Entry::Command(command).encode())
+    .max_by_key(Vec::len)
+    .unwrap()
+}
+
+#[test]
+fn a_full_batch_of_the_longest_message_fits_in_the_log_and_in_one_frame() {
+    let longest = longest_message();
+    let folder = tempfile::tempdir().unwrap();
+    let mut log = first_day(folder.path(), Entry::Empty);
+    let entries = vec![
+        openbell_sequencer::Entry {
+            time: at(NOON),
+            bytes: &longest,
+        };
+        MOST_IN_A_BATCH
+    ];
+    log.append(1, &entries).unwrap();
+
+    let frame = Frame::Raft {
+        message: Message::Append(Append {
+            term: 1,
+            round: 1,
+            previous: Mark::default(),
+            batch: Some(Numbers {
+                term: 1,
+                first: 1,
+                count: MOST_IN_A_BATCH as u32,
+            }),
+            committed: 0,
+            proof: Some(openbell_raft::Proof {
+                nonce: 1,
+                end: 1,
+                third_is_sure: true,
+            }),
+        }),
+        day: 20_270_104,
+        entries: vec![
+            peer::Entry {
+                time: at(NOON),
+                bytes: longest.clone(),
+            };
+            MOST_IN_A_BATCH
+        ],
+    };
+    let mut bytes = Vec::new();
+    frame.encode(&mut bytes);
+    let read = peer::read_frame(&mut bytes.as_slice(), &mut Vec::new()).unwrap();
+
+    assert_eq!(read, frame);
+}
+
+#[test]
+fn a_full_batch_in_the_log_is_read_back_whole_to_be_sent() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut log = first_day(folder.path(), Entry::Empty);
+    let before = log.end().number;
+    let requests: Vec<u32> = (1..=MOST_IN_A_BATCH as u32).collect();
+    let full: Vec<Entry> = requests
+        .iter()
+        .map(|&request| Entry::Command(order(request)))
+        .collect();
+    write(&mut log, &full);
+    drop(log);
+
+    let (files, start) = opened(folder.path());
+
+    assert_eq!(start.end, before + MOST_IN_A_BATCH as u64);
+    let loaded = files.load(before + 1).unwrap();
+    assert_eq!(loaded.len(), 1);
+    assert_eq!(loaded[0].entries, orders(at(NOON), &requests));
 }
 
 fn sent_to_b(rig: &Rig) -> usize {
