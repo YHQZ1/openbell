@@ -200,10 +200,10 @@ Adding or replacing a machine while trading, moving the lead on purpose, snapsho
 
 ## Done when
 
-- [ ] A million simulated runs, with machines, network and disks failing, break none of the checks above.
-- [ ] The simulator catches every well-known Raft mistake we plant.
-- [ ] Killing the real leader 1,000 times under load loses no confirmed order and repeats none.
-- [ ] In those kills, 99 in 100 takeovers take less than 2 seconds.
-- [ ] A machine that was away, or lost its log, catches up by itself.
-- [ ] Midnight is right while the leader is being killed.
+- [x] A million simulated runs, with machines, network and disks failing, break none of the checks above.
+- [x] The simulator catches every well-known Raft mistake we plant.
+- [x] Killing the real leader 1,000 times under load loses no confirmed order and repeats none.
+- [x] In those kills, 99 in 100 takeovers take less than 2 seconds.
+- [x] A machine that was away, or lost its log, catches up by itself.
+- [x] Midnight is right while the leader is being killed.
 - [ ] A person trading in the browser sees a short pause, and their portfolio stays right.

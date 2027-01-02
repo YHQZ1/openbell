@@ -4,7 +4,7 @@ Last updated: 2 January 2027
 
 **Now:** stage 3 of 5, [unkillable](stage-3-unkillable.md). Stages 1 and 2 are finished.
 
-**Next:** killing leaders under load, and the page that shows the three machines.
+**Next:** the page that shows the three machines, then the release.
 
 ## Stage 1
 
@@ -38,7 +38,7 @@ Last updated: 2 January 2027
 - [x] [Log file, version 2](log-format.md), and the ballot
 - [x] [Three programs that replicate one exchange](replication.md)
 - [x] [Clients that find the leader](replication.md#how-a-client-finds-the-leader)
-- [ ] Killing real leaders under load
+- [x] [Killing real leaders under load](benchmarks.md#killing-leaders-under-load)
 - [ ] The page that shows the three machines
 
 ## Open questions
