@@ -22,6 +22,7 @@ const FOLLOWER_EVERY: u64 = 4;
 const USUAL_CLIENTS: u64 = 4;
 const USUAL_RATE: u64 = 2_000;
 const ANSWERED_SENT_AGAIN: u32 = 3;
+const ORDERS_BEFORE_A_KILL: u32 = 50;
 const SLOWEST_ALLOWED: Duration = Duration::from_secs(2);
 const CATCH_UP_WITHIN: Duration = Duration::from_secs(30);
 const WINDOW_BEFORE: Duration = Duration::from_millis(400);
@@ -274,6 +275,24 @@ impl Trading {
             .unwrap()
     }
 
+    fn trade_on(&self) {
+        let wanted: Vec<u32> = self
+            .accounts
+            .iter()
+            .map(|account| lock(account).accepted + ORDERS_BEFORE_A_KILL)
+            .collect();
+        let started = Instant::now();
+        while self
+            .accounts
+            .iter()
+            .zip(&wanted)
+            .any(|(account, &wanted)| lock(account).accepted < wanted)
+        {
+            assert!(started.elapsed() < PATIENCE, "trading stopped");
+            thread::sleep(Duration::from_millis(1));
+        }
+    }
+
     fn watch_gaps(&self) {
         for account in &self.accounts {
             let mut account = lock(account);
@@ -335,18 +354,13 @@ impl Trading {
         self.note_addresses();
         loop {
             let leader = self.leader();
+            let [first, second] = self.machines.followers(leader);
+            let other = if first == index { second } else { first };
             let length = |index: usize| {
                 fs::metadata(self.machines.homes[index].log()).map_or(0, |file| file.len())
             };
-            let wanted = length(leader);
+            let wanted = length(other);
             thread::sleep(A_WHILE);
-            if started.elapsed().as_millis() % 2000 < 25 {
-                println!(
-                    "gap {} at {:?}",
-                    wanted as i64 - length(index) as i64,
-                    started.elapsed()
-                );
-            }
             if length(index) >= wanted {
                 return started.elapsed();
             }
@@ -354,7 +368,7 @@ impl Trading {
                 started.elapsed() < CATCH_UP_WITHIN,
                 "machine {index} did not catch up under load: {} of {} bytes",
                 length(index),
-                length(leader)
+                length(other)
             );
         }
     }
@@ -499,6 +513,7 @@ fn leaders_killed_under_load_lose_nothing_and_are_replaced_quickly() {
             }
             let done = takeovers.len();
             trading.go();
+            trading.trade_on();
             thread::sleep(Duration::from_millis(100 + random.below(600)));
             trading.watch_gaps();
             thread::sleep(WINDOW_BEFORE);
@@ -511,6 +526,7 @@ fn leaders_killed_under_load_lose_nothing_and_are_replaced_quickly() {
                 trading.watch_gaps();
                 trading.machines.kill(follower);
                 thread::sleep(WINDOW_AFTER);
+                trading.trade_on();
                 let pause = trading.widest();
                 let caught_up = trading.bring_back(follower);
                 println!(
