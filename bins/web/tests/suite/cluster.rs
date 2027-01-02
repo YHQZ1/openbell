@@ -284,6 +284,11 @@ fn trades(message: &Value) -> Tape {
     tape
 }
 
+fn market_data() -> &'static Path {
+    static PROGRAM: OnceLock<PathBuf> = OnceLock::new();
+    PROGRAM.get_or_init(|| build("openbell-marketdata"))
+}
+
 struct Service {
     process: Child,
     address: String,
@@ -298,8 +303,7 @@ impl Drop for Service {
 
 impl Service {
     fn start(cluster: &Cluster) -> Self {
-        static PROGRAM: OnceLock<PathBuf> = OnceLock::new();
-        let mut process = Command::new(PROGRAM.get_or_init(|| build("openbell-marketdata")))
+        let mut process = Command::new(market_data())
             .arg("--live")
             .arg("--config")
             .arg(cluster.folder.path().join("exchange.json"))
@@ -563,13 +567,20 @@ enum Blow {
 
 const MILLIS_IN_A_DAY: u64 = 86_400_000;
 
-async fn trade_through(blow: Blow, starting_at: u32, kills: &[u64], lasting: u64) {
-    let within = match blow {
-        Blow::Kill => Duration::from_secs(2),
-        Blow::Freeze => Duration::from_secs(6),
-    };
-    let mut cluster = Cluster::start(starting_at);
-    let mut world = World::with(|settings| {
+type Scene = (
+    Cluster,
+    World,
+    Bots,
+    Service,
+    Vec<(&'static str, Viewer)>,
+    Person,
+);
+
+async fn set_up(starting_at: u32) -> Scene {
+    market_data();
+    program();
+    let cluster = Cluster::start(starting_at);
+    let world = World::with(|settings| {
         settings["door"] = json!({
             "address": cluster.addresses(2),
             "username": cluster.config.door.as_ref().unwrap().username,
@@ -585,16 +596,35 @@ async fn trade_through(blow: Blow, starting_at: u32, kills: &[u64], lasting: u64
     cluster.leader();
     let bots = Bots::start(&cluster);
     let service = Service::start(&cluster);
-    let viewers: Vec<(&str, Viewer)> = WATCHED
+    let viewers: Vec<(&'static str, Viewer)> = WATCHED
         .iter()
         .map(|&stock| (stock, service.watch(stock)))
         .collect();
     let asha = world.person(1, "asha").await;
+    (cluster, world, bots, service, viewers, asha)
+}
+
+async fn trade_through(blow: Blow, starting_at: u32, kills: &[u64], lasting: u64) {
+    let within = match blow {
+        Blow::Kill => Duration::from_secs(2),
+        Blow::Freeze => Duration::from_secs(6),
+    };
+    let over_midnight = u64::from(starting_at) * 1_000 + lasting > MILLIS_IN_A_DAY;
+    let mut earlier = 0;
+    let (mut cluster, mut world, bots, service, viewers, asha) = loop {
+        let scene = set_up(starting_at - earlier).await;
+        let ready_by = Duration::from_millis(kills[0] + u64::from(earlier) * 1_000 - 1_000);
+        if !over_midnight || scene.0.started.elapsed() < ready_by {
+            break scene;
+        }
+        scene.2.finish();
+        earlier += 10;
+    };
+    let earlier = Duration::from_secs(earlier.into());
     let first_day = asha.day.clone();
 
-    let over_midnight = u64::from(starting_at) * 1_000 + lasting > MILLIS_IN_A_DAY;
     let began = if over_midnight {
-        cluster.started
+        cluster.started + earlier
     } else {
         Instant::now()
     };
