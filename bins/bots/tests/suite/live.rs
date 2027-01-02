@@ -1,3 +1,4 @@
+use std::net::SocketAddr;
 use std::net::TcpListener;
 use std::path::PathBuf;
 use std::process::Command;
@@ -90,8 +91,8 @@ impl Market {
 
     fn options(&self) -> Options {
         Options {
-            orders: ([127, 0, 0, 1], self.ports.0).into(),
-            feed: ([127, 0, 0, 1], self.ports.1).into(),
+            orders: SocketAddr::from(([127, 0, 0, 1], self.ports.0)).into(),
+            feed: SocketAddr::from(([127, 0, 0, 1], self.ports.1)).into(),
             report_every: Some(Duration::from_secs(1)),
             run_for: None,
         }

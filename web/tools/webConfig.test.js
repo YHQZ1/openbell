@@ -29,6 +29,12 @@ describe("the web service's config", () => {
     });
   });
 
+  it('takes the addresses it is given in place of its own', () => {
+    const addresses = { door: '127.0.0.1:1,127.0.0.1:2', feed: '127.0.0.1:3' };
+    const merged = webConfig(own, exchange, addresses);
+    expect([merged.door.address, merged.feed.address]).toEqual([addresses.door, addresses.feed]);
+  });
+
   it('refuses an exchange with no door and a config with no address', () => {
     expect(() => webConfig(own, { feed: exchange.feed })).toThrow('no "door"');
     expect(() => webConfig({ ...own, feed: undefined }, exchange)).toThrow('feed.address');

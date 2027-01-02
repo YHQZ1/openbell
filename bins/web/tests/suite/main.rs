@@ -1,4 +1,5 @@
 mod away;
+mod cluster;
 mod crash;
 mod exchange;
 mod github;
@@ -8,6 +9,7 @@ mod login;
 mod portfolio;
 mod postgres;
 mod real;
+mod relay;
 mod security;
 mod trading;
 mod units;

@@ -4,7 +4,7 @@ Last updated: 2 January 2027
 
 **Now:** stage 3 of 5, [unkillable](stage-3-unkillable.md). Stages 1 and 2 are finished.
 
-**Next:** bots, web service and market data service that find the leader. Then killing leaders under load, and the page that shows the three machines.
+**Next:** killing leaders under load, and the page that shows the three machines.
 
 ## Stage 1
 
@@ -37,7 +37,7 @@ Last updated: 2 January 2027
 - [x] [Raft rules and the crash simulator](raft.md)
 - [x] [Log file, version 2](log-format.md), and the ballot
 - [x] [Three programs that replicate one exchange](replication.md)
-- [ ] Clients that find the leader
+- [x] [Clients that find the leader](replication.md#how-a-client-finds-the-leader)
 - [ ] Killing real leaders under load
 - [ ] The page that shows the three machines
 

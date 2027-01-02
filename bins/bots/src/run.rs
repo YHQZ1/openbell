@@ -1,11 +1,11 @@
 use std::fmt;
 use std::io::{self, Write};
-use std::net::{Shutdown, SocketAddr, TcpStream};
+use std::net::{Shutdown, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, sync_channel};
 use std::time::{Duration, Instant};
 
-use openbell_client::{News, follow};
+use openbell_client::{Machines, News, follow};
 use openbell_protocol::itch;
 use openbell_protocol::ouch::{Inbound, Outbound};
 use openbell_protocol::soup::ClientPacket;
@@ -21,8 +21,8 @@ const TO_SETTLE: Duration = Duration::from_secs(2);
 const NEWS_WAITING: usize = 16 * 1024;
 
 pub struct Options {
-    pub orders: SocketAddr,
-    pub feed: SocketAddr,
+    pub orders: Machines,
+    pub feed: Machines,
     pub report_every: Option<Duration>,
     pub run_for: Option<Duration>,
 }
@@ -208,14 +208,16 @@ pub fn run(
     report: &mut dyn Write,
 ) -> Result<Outcome, RunError> {
     let (send, news) = sync_channel(NEWS_WAITING);
-    let follow_as = |from: usize, address, login| {
+    let follow_as = |from: usize, machines: &Machines, login| {
         let send = send.clone();
-        follow(address, login, move |news| send.send((from, news)).is_ok());
+        follow(machines.clone(), login, move |news| {
+            send.send((from, news)).is_ok()
+        });
     };
     for (from, member) in team.members.iter().enumerate() {
-        follow_as(from, options.orders, member.login.clone());
+        follow_as(from, &options.orders, member.login.clone());
     }
-    follow_as(team.members.len(), options.feed, team.feed.clone());
+    follow_as(team.members.len(), &options.feed, team.feed.clone());
     let mut desk = Desk {
         lines: (0..=team.members.len()).map(|_| Line::default()).collect(),
         team,

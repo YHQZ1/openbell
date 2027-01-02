@@ -499,6 +499,7 @@ Times come from the computer's clock. If it goes back within a day, the log keep
 |---|---|
 | `connection.rs` | Logging in over SoupBinTCP, reading packets and sending them |
 | `follow.rs` | Reading one stream for as long as the program runs |
+| `machines.rs` | One address or several, and which to try next. [How a client finds the leader](replication.md#how-a-client-finds-the-leader). The web service uses it too |
 
 `follow` starts a thread that calls a function with each piece of `News`: `NewDay`, `Joined`, `Message`, `Lost` or `Failed`. To connect, and to connect again, it:
 
@@ -520,7 +521,7 @@ One command builds the programs, makes passwords, and starts the exchange, the m
 ./scripts/market.sh
 ```
 
-Stop it with Ctrl-C. Running it again carries on from its logs: the same day where it stopped, a later day with the people's money and the bots starting afresh. It keeps its files in `target/market`, or in a folder given as the first argument. Words after the folder go to the bots, for example `--seconds 60` or `--report 5`.
+[`--machines`](replication.md#three-on-one-computer) as the first word starts three exchanges instead of one. Stop it with Ctrl-C. Running it again carries on from its logs: the same day where it stopped, a later day with the people's money and the bots starting afresh. It keeps its files in `target/market`, or in a folder given as the first argument. Words after the folder go to the bots, for example `--seconds 60` or `--report 5`.
 
 To watch in a browser, start the terminal beside it and open the address it prints:
 
@@ -648,7 +649,7 @@ For each number of clients and each rate it starts a fresh exchange on free port
 | `config.rs` | The settings file | Files |
 | `desk.rs` | Everything shared: the portfolios, the clicks on their way, the pages to tell | No |
 | `door.rs` | The one task that talks to the door | Both |
-| `link.rs` | One SoupBinTCP connection, kept open | Sockets |
+| `link.rs` | One SoupBinTCP stream, followed from machine to machine | Sockets |
 | `feed.rs` | The books from the public feed, for best prices | Sockets |
 | `api.rs` | The routes, cookies and errors | Both |
 | `github.rs` | The two calls to GitHub | Sockets |
@@ -689,7 +690,8 @@ For each number of clients and each rate it starts a fresh exchange on free port
 | `bins/marketdata/tests/live.rs` | The live board and watchers on feed bytes from a real engine, with time given by the test |
 | `bins/marketdata/tests/live_service.rs` | The live service against the real exchange: late and slow viewers, a kill and restart, a lost log, an earlier day, a change of day |
 | `bins/marketdata/tests/measure.rs` | Delay and viewer count, [measured](benchmarks.md#the-live-feed-to-viewers) only when asked for |
-| `crates/client/tests/follow.rs` | Reconnecting to a pretend exchange, following a later day, and refusing an earlier one or a different history |
+| `crates/client/tests/follow.rs` | Reconnecting to pretend exchanges, finding the one that leads, following a later day, and refusing an earlier one or a different history |
+| `bins/web/tests/suite/cluster.rs` | Three real machines with the bots, web service and market data service on them, the leader killed or frozen, also at midnight. Each client is compared with the exchange's streams from message 1 |
 | `crates/sequencer/tests/log.rs` | The file byte for byte, numbering, times, headers, limits, locking, and saving, removing and reading batches |
 | `crates/sequencer/tests/ballot.rs` | The ballot byte for byte, every cut and flipped bit, and what it refuses to save |
 | `crates/sequencer/tests/upgrade.rs` | Version 1 files built byte by byte, whole, cut and damaged |

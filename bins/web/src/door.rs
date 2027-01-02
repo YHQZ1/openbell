@@ -77,6 +77,7 @@ struct Clerk {
     desk: Arc<Desk>,
     pool: PgPool,
     link: Connected,
+    must_start_over: bool,
 }
 
 pub(crate) fn open(config: LinkConfig, desk: Arc<Desk>, pool: PgPool) -> mpsc::Sender<Ask> {
@@ -88,6 +89,7 @@ pub(crate) fn open(config: LinkConfig, desk: Arc<Desk>, pool: PgPool) -> mpsc::S
             desk,
             pool,
             link: Connected::default(),
+            must_start_over: false,
         };
         loop {
             tokio::select! {
@@ -112,13 +114,24 @@ impl Clerk {
                 wire,
                 session,
                 behind,
+                resumed,
             } => {
+                if resumed && self.must_start_over {
+                    wire.start_over();
+                    return;
+                }
+                self.must_start_over = false;
+                let accounts = match self.link.catching_up.take() {
+                    _ if !resumed => BTreeMap::new(),
+                    Some(half_read) => half_read.accounts,
+                    None => self.desk.ledger().accounts.clone(),
+                };
                 self.link = Connected {
                     wire: Some(wire),
                     catching_up: Some(CatchingUp {
                         day: session,
                         left: behind,
-                        accounts: BTreeMap::new(),
+                        accounts,
                     }),
                     asked_to_join: BTreeSet::new(),
                 };
@@ -129,7 +142,10 @@ impl Clerk {
             }
             Heard::Message(bytes) => self.message(&bytes).await,
             Heard::Lost => {
-                self.link = Connected::default();
+                self.link = Connected {
+                    catching_up: self.link.catching_up.take(),
+                    ..Connected::default()
+                };
                 self.desk.turn(Status::Away);
             }
         }
@@ -165,9 +181,10 @@ impl Clerk {
     fn give_up(&mut self) {
         say("door: the exchange sent something that does not fit, connecting again");
         if let Some(wire) = self.link.wire.take() {
-            wire.close();
+            wire.start_over();
         }
         self.link.catching_up = None;
+        self.must_start_over = true;
         self.desk.turn(Status::Away);
     }
 
@@ -422,5 +439,39 @@ fn apply(accounts: &mut BTreeMap<u32, Account>, bytes: &[u8]) -> Result<Heeded, 
             let change = state.hear(&reply).map_err(|_| ())?;
             Ok(change.map(|change| (account, Some(change))))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn after_giving_up_it_never_carries_on_from_what_it_holds() {
+        let mut clerk = Clerk {
+            desk: Arc::default(),
+            pool: PgPool::connect_lazy("postgres://nobody@127.0.0.1:1/none").unwrap(),
+            link: Connected::default(),
+            must_start_over: false,
+        };
+        let joined = |wire: &Wire, resumed| Heard::Joined {
+            wire: wire.clone(),
+            session: "OB20270104".to_owned(),
+            behind: 5,
+            resumed,
+        };
+        let wires = [Wire::idle().await, Wire::idle().await, Wire::idle().await];
+        clerk.hear(joined(&wires[0], false)).await;
+        clerk.hear(Heard::Message(b"nonsense".to_vec())).await;
+        clerk.hear(Heard::Lost).await;
+
+        clerk.hear(joined(&wires[1], true)).await;
+
+        assert!(wires[1].is_distrusted());
+        assert!(clerk.link.wire.is_none());
+        clerk.hear(Heard::Lost).await;
+        clerk.hear(joined(&wires[2], false)).await;
+        assert!(!wires[2].is_distrusted());
+        assert!(clerk.link.wire.is_some());
     }
 }

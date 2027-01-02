@@ -21,30 +21,26 @@ const PRICE: u64 = 1_000_000;
 const ROUNDS: u64 = 5;
 const CLICKS: u64 = 6;
 
-fn program() -> &'static PathBuf {
+pub(crate) fn build(package: &str) -> PathBuf {
+    let mut build = Command::new(env!("CARGO"));
+    build.args(["build", "--package", package, "--message-format", "json"]);
+    if !cfg!(debug_assertions) {
+        build.arg("--release");
+    }
+    let output = build.stderr(Stdio::inherit()).output().unwrap();
+    assert!(output.status.success());
+    String::from_utf8(output.stdout)
+        .unwrap()
+        .lines()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .filter(|line| line["target"]["name"] == package)
+        .find_map(|line| line["executable"].as_str().map(PathBuf::from))
+        .expect("cargo names the program it built")
+}
+
+pub(crate) fn program() -> &'static PathBuf {
     static PROGRAM: OnceLock<PathBuf> = OnceLock::new();
-    PROGRAM.get_or_init(|| {
-        let mut build = Command::new(env!("CARGO"));
-        build.args([
-            "build",
-            "--package",
-            "openbell-exchange",
-            "--message-format",
-            "json",
-        ]);
-        if !cfg!(debug_assertions) {
-            build.arg("--release");
-        }
-        let output = build.stderr(Stdio::inherit()).output().unwrap();
-        assert!(output.status.success());
-        String::from_utf8(output.stdout)
-            .unwrap()
-            .lines()
-            .filter_map(|line| serde_json::from_str::<Value>(line).ok())
-            .filter(|line| line["target"]["name"] == "openbell-exchange")
-            .find_map(|line| line["executable"].as_str().map(PathBuf::from))
-            .expect("cargo names the program it built")
-    })
+    PROGRAM.get_or_init(|| build("openbell-exchange"))
 }
 
 fn port_nobody_is_given() -> u16 {

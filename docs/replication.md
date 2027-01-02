@@ -79,6 +79,30 @@ Files from before log version 2 number their messages from 1 in every file, so t
 
 Running a shared folder on one machine again is refused, because it would add messages the other two never saw. Deleting the `ballot` file allows it, at the price of leaving the other two behind for good.
 
+## How a client finds the leader
+
+The bots, web service and market data service each take one address or several with commas between, in machine order A, B, C. A machine that is not leading closes a connection before it answers the login, so a client takes that as "not here" and tries the next address. A refused login is an answer, and stays an error.
+
+A client starts with the machine that last let it in. After a full round with no leader it waits 50 ms and goes round again. Having moved, it asks for the message after its last one in the same session, by asking for the last one again and checking that the same bytes come back. A later session is a new trading day.
+
+| | One address | Several |
+|---|---|---|
+| Wait for a login answer | 10 s, web 5 s | 1 s |
+| Silence before giving a connection up | 10 s, web 5 s | 3 s |
+| After a silent connection | Try it again | Try the next first |
+
+The shorter limits are for a **frozen** leader, which accepts connections and says nothing. The others elect a new leader in under a second, but a client only learns of it after 3 seconds of silence. In the test that freezes the leader, the next click is answered about 3 seconds later. A killed leader closes its connections, and the next click is answered in under a second.
+
+A leader that wakes up may not yet know it has been replaced, and be behind what the client has read. With several addresses, a machine that is on an earlier day or shorter than what was received is passed over for up to 5 seconds before it counts as lost messages.
+
+### Three on one computer
+
+```bash
+./scripts/market.sh --machines
+```
+
+It keeps its files in `target/market-three`, with a folder each for `a`, `b` and `c`, and refuses a folder that holds one machine's log. The client ports are 7900 to 7902 for A, 7920 to 7922 for B and 7940 to 7942 for C, and they reach each other on 7950, 7970 and 7990. It prints each machine's process id, so that the leader can be killed. `OPENBELL_PORT_OFFSET` adds a number to every port.
+
 ## Between machines
 
 Each machine opens one connection to each other machine and only sends on it. The first frame each way is a hello. A frame is a 4-byte length, then a kind byte and its fields. Numbers are big-endian, a flag is a byte 0 or 1, a machine is a byte 0, 1 or 2, and a mark is a term and a number, 8 bytes each. A length over 4 MiB and 1 KiB, unknown kind, wrong flag, short frame or leftover byte closes the connection.
@@ -100,4 +124,3 @@ An entry's bytes are empty (a new leader's first message), `1` and a day as u32 
 
 - Catching up is one batch per disk sync on the follower. A machine days behind takes as long as the days had batches.
 - The client streams and every recent batch not yet applied or sent are in memory.
-- The bots, web service and market data service know one address. They do not yet follow a leader.

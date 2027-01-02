@@ -22,7 +22,7 @@ pub(crate) const DOOR_USER: &str = "door";
 pub(crate) const DOOR_PASSWORD: &str = "doorsecret";
 pub(crate) const FEED_USER: &str = "feed";
 pub(crate) const FEED_PASSWORD: &str = "feedsecret";
-const IDLE: Duration = Duration::from_secs(3);
+const IDLE: Duration = Duration::from_millis(2_500);
 const MAKER_CASH: u64 = 1_000_000_000_000;
 const MAKER_SHARES: u64 = 1_000_000_000;
 
@@ -61,6 +61,8 @@ struct Inner {
     muted: bool,
     day_ends_at_login: bool,
     door_logins: usize,
+    asked: Vec<u64>,
+    cut_at: Option<u64>,
     held: Vec<(u32, Vec<u8>)>,
     door: Option<u64>,
     sockets: BTreeMap<u64, TcpStream>,
@@ -372,6 +374,42 @@ impl Exchange {
         self.lock().door_logins
     }
 
+    pub(crate) fn door_asked(&self) -> Vec<u64> {
+        self.lock().asked.clone()
+    }
+
+    pub(crate) fn cut_the_door_after(&self, messages: Option<u64>) {
+        self.change(|inner| inner.cut_at = messages);
+    }
+
+    pub(crate) fn door_messages(&self) -> u64 {
+        self.lock().replies.len() as u64
+    }
+
+    pub(crate) fn replace_the_log(&self) {
+        self.change(|inner| {
+            inner.hang_up();
+            inner.accounts.clear();
+            inner.open_day(&[]);
+        });
+    }
+
+    pub(crate) fn replace_the_log_with_a_longer_one(&self, account: u32, cash: u64) {
+        self.change(|inner| {
+            let length = inner.replies.len();
+            inner.hang_up();
+            inner.open_day(&[Closing {
+                account,
+                cash,
+                shares: vec![(0, 1); length],
+            }]);
+        });
+    }
+
+    pub(crate) fn say_nonsense(&self) {
+        self.change(|inner| inner.replies.push(b"?".to_vec()));
+    }
+
     pub(crate) fn hold(&self) {
         self.change(|inner| inner.holding = true);
     }
@@ -545,6 +583,7 @@ impl Exchange {
             if port == Port::Door {
                 inner.door = Some(number);
                 inner.door_logins += 1;
+                inner.asked.push(sequence);
                 inner.keys_ready = false;
             }
             let stream = match port {
@@ -607,7 +646,14 @@ impl Exchange {
                 Port::Feed => &inner.feed,
             };
             let mut bytes = Vec::new();
-            for message in stream.iter().skip(usize::try_from(next - 1).unwrap()) {
+            let most = inner.cut_at.filter(|_| port == Port::Door);
+            let cut = most.is_some_and(|most| stream.len() as u64 > most);
+            let most = most.map_or(usize::MAX, |most| usize::try_from(most).unwrap());
+            for message in stream
+                .iter()
+                .take(most)
+                .skip(usize::try_from(next - 1).unwrap())
+            {
                 ServerPacket::SequencedData(message)
                     .encode(&mut bytes)
                     .unwrap();
@@ -621,6 +667,10 @@ impl Exchange {
                 ServerPacket::Heartbeat.encode(&mut bytes).unwrap();
             }
             if (&*socket).write_all(&bytes).is_err() {
+                return;
+            }
+            if cut {
+                let _closed = socket.shutdown(Shutdown::Both);
                 return;
             }
             inner = self.lock();

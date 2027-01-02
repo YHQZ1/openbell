@@ -9,7 +9,7 @@ use openbell_marketdata::{
 use tokio::net::TcpListener;
 
 const USAGE: &str = "usage: openbell-marketdata <file.gz> [--from HH:MM[:SS]] [--port N]
-       openbell-marketdata --live --config FILE [--feed ADDRESS] [--port N]";
+       openbell-marketdata --live --config FILE [--feed ADDRESS[,..]] [--port N]";
 
 #[tokio::main]
 async fn main() -> ExitCode {

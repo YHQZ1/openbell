@@ -2,6 +2,8 @@ use std::ffi::OsStr;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
 
+use openbell_client::Machines;
+
 use crate::viewer::Start;
 
 pub const DEFAULT_PORT: u16 = 7878;
@@ -18,13 +20,13 @@ const FEED_PORT: u16 = 7901;
 #[derive(Debug, PartialEq, Eq)]
 pub struct LiveArguments {
     pub config: PathBuf,
-    pub feed: SocketAddr,
+    pub feed: Machines,
     pub port: u16,
 }
 
 pub fn parse_live_arguments(mut words: impl Iterator<Item = String>) -> Option<LiveArguments> {
     let mut config = None;
-    let mut feed = SocketAddr::from((Ipv4Addr::LOCALHOST, FEED_PORT));
+    let mut feed = Machines::from(SocketAddr::from((Ipv4Addr::LOCALHOST, FEED_PORT)));
     let mut port = DEFAULT_PORT;
     while let Some(word) = words.next() {
         match word.as_str() {
