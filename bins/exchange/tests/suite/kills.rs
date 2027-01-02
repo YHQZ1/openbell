@@ -21,6 +21,7 @@ const KILLS_PER_CLUSTER: u64 = 8;
 const FOLLOWER_EVERY: u64 = 4;
 const USUAL_CLIENTS: u64 = 4;
 const USUAL_RATE: u64 = 2_000;
+const ANSWERED_SENT_AGAIN: u32 = 3;
 const SLOWEST_ALLOWED: Duration = Duration::from_secs(2);
 const CATCH_UP_WITHIN: Duration = Duration::from_secs(30);
 const WINDOW_BEFORE: Duration = Duration::from_millis(400);
@@ -154,7 +155,8 @@ impl Load {
             let stocks: Vec<Symbol> = STOCKS.map(|name| symbol(name).unwrap()).to_vec();
             let clients = u32::try_from(load.config.accounts.len()).unwrap();
             let client = u32::try_from(client).unwrap();
-            let mut request = lock(&account).accepted + 1;
+            let answered = lock(&account).accepted;
+            let mut request = answered.saturating_sub(ANSWERED_SENT_AGAIN).max(first - 1) + 1;
             let mut message = Vec::new();
             while !gone.load(Ordering::SeqCst) {
                 if request > lock(&account).sent {
@@ -251,7 +253,15 @@ impl Trading {
                     return index;
                 }
             }
-            assert!(started.elapsed() < PATIENCE, "no leader");
+            assert!(
+                started.elapsed() < PATIENCE,
+                "no leader; the machines said {:?}",
+                self.machines
+                    .running
+                    .iter()
+                    .map(|machine| machine.as_ref().map(|machine| machine.notices()))
+                    .collect::<Vec<_>>()
+            );
             thread::sleep(A_WHILE);
         }
     }
