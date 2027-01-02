@@ -1293,6 +1293,8 @@ name = "openbell-exchange"
 version = "0.2.0"
 dependencies = [
  "crc32fast",
+ "openbell-bots",
+ "openbell-client",
  "openbell-engine",
  "openbell-protocol",
  "openbell-raft",

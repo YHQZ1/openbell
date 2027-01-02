@@ -18,6 +18,8 @@ sha2 = "0.10.9"
 
 [dev-dependencies]
 crc32fast = "1.5.0"
+openbell-bots = { path = "../bots" }
+openbell-client.workspace = true
 openbell-replay.workspace = true
 tempfile = "3.27.0"
 

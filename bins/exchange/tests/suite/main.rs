@@ -7,6 +7,7 @@ mod days;
 mod door;
 mod failures;
 mod hostile;
+mod kills;
 mod restart;
 mod trading;
 mod upgrade;

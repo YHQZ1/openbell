@@ -28,6 +28,7 @@ pub(crate) const USERS: [(&str, &str); 3] = [
     ("cara", "fake-cara"),
 ];
 pub(crate) const FEED: (&str, &str) = ("feed", "fake-feed");
+const NANOS_IN_A_DAY: u64 = 86_400_000_000_000;
 pub(crate) const DOLLARS: u64 = 1_000_000;
 pub(crate) const SHARES: u64 = 10_000;
 
@@ -126,7 +127,7 @@ pub(crate) type States = BTreeMap<(u32, u64), String>;
 pub(crate) struct Exchange {
     pub(crate) process: Child,
     pub(crate) states: Arc<Mutex<States>>,
-    lines: Receiver<String>,
+    lines: Receiver<(Instant, String)>,
     reader: Option<JoinHandle<()>>,
     pub(crate) orders: SocketAddr,
     pub(crate) feed: SocketAddr,
@@ -164,7 +165,7 @@ impl Exchange {
                         .insert((day, number.parse().unwrap()), state.to_owned());
                 } else if let Some(number) = text.strip_prefix("day ") {
                     day = number.parse().unwrap();
-                } else if send.send(text.to_owned()).is_err() {
+                } else if send.send((Instant::now(), text.to_owned())).is_err() {
                     break;
                 }
                 line.clear();
@@ -187,7 +188,7 @@ impl Exchange {
 
     pub(crate) fn ready(mut self) -> Self {
         loop {
-            let line = self.lines.recv_timeout(PATIENCE).expect("no start-up line");
+            let (_, line) = self.lines.recv_timeout(PATIENCE).expect("no start-up line");
             if let Some(rest) = line.strip_prefix("replayed ") {
                 let (count, state) = rest.split_once(" messages, state ").unwrap();
                 self.replayed = count.parse().unwrap();
@@ -226,7 +227,7 @@ impl Exchange {
 
     pub(crate) fn says(&self, text: &str) {
         loop {
-            let line = self
+            let (_, line) = self
                 .lines
                 .recv_timeout(PATIENCE)
                 .expect("it did not say so");
@@ -238,6 +239,14 @@ impl Exchange {
 
     pub(crate) fn said_anything(&self) -> bool {
         self.lines.recv_timeout(PATIENCE).is_ok()
+    }
+
+    pub(crate) fn notices(&self) -> Vec<(Instant, String)> {
+        self.lines.try_iter().collect()
+    }
+
+    pub(crate) fn running(&mut self) -> bool {
+        self.process.try_wait().unwrap().is_none()
     }
 
     pub(crate) fn states(&self) -> States {
@@ -470,6 +479,10 @@ pub(crate) fn rebuild(log: &Path, day: Day) -> Rebuilt {
         } else {
             break;
         };
+        if bytes.is_empty() {
+            continue;
+        }
+        let time = time % NANOS_IN_A_DAY;
         let command = Command::decode(bytes).unwrap();
         rebuilt.commands.push(command);
         rebuilt.times.push(time);
