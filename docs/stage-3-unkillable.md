@@ -75,7 +75,7 @@ The leader stamps each message. A new leader's clock may be a little behind the 
 
 ### Checking that the copies agree
 
-With its signs of life the leader sends the number of a recent message and the engine's fingerprint after it. A follower whose fingerprint differs stops at once and says so. That would mean a bug in the engine or damaged memory, and carrying on would hide it.
+With its signs of life the leader sends the number of a recent message and the engine's fingerprint after it. A follower whose fingerprint differs stops at once and says so. That would mean a bug in the engine or damaged memory, and carrying on would hide it. Reading the fingerprint of a big book takes time, so the copies compare every 10,000 messages and at the start of each leader's term.
 
 ## When a disk lies
 
@@ -168,11 +168,11 @@ Anything sent that depends on a save waits for that save to finish. `raft` keeps
 - Every batch holds its term. A new file records the mark just before its first message, and numbers carry on from there.
 - The opening of a day is stored at the start of its file, without message numbers. Each machine works it out from the same messages, so it is never sent. It is stamped with the time of the message that starts the day, because a machine's own clock would make the copies differ.
 - The message that starts a day is the last of its batch, because the new file begins after it.
-- The files together are one log. Two machines may change file at slightly different numbers, and that is harmless.
+- The files together are one log. A file always begins right after the message that starts its day, on every machine. Messages a follower had already saved beyond it are copied into the new file.
 - Removing from a number on is synced before anything is written in its place.
 - When opening a file means cutting its end, the caller hears about it **before** the cut. It saves "unsure" first, or a second crash would forget that anything was lost.
 - The ballot is replaced in one step and has a checksum. A missing or damaged ballot means unsure. So does a good ballot whose log is missing, which the log cannot notice by itself: the exchange checks it.
-- Day files written by version 1 each number from 1, so they are never sent to another machine.
+- Days that one machine ended by itself are never sent to another machine, and neither is an opening. A machine that needs them asks for a healthy machine's folder to be copied to it.
 
 ### When an unsure machine counts again
 
