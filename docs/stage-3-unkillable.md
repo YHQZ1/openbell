@@ -1,6 +1,6 @@
 # Stage 3: unkillable
 
-**Status:** approved by the owner on 2 January 2027, with all [four choices](#the-four-choices) as recommended. Being built.
+**Status:** approved by the owner on 2 January 2027, with all [four choices](#the-four-choices) as recommended. Finished the same day, and released as v0.3.0.
 
 Today the exchange survives its program being killed. It does not survive losing its machine: one dead disk loses the day. Stage 3 runs three copies, so that any one of them can die during trading.
 
