@@ -200,6 +200,9 @@ fn a_thawed_old_leader_that_still_says_it_leads_is_not_shown_leading() {
 
     assert_eq!(timeline.states(), ["follower", "leader", "follower"]);
     assert_eq!(timeline.takeover()["to"], "B");
+    timeline.silent(3_100, B);
+    timeline.at(3_800, says(C, Role::Trading, 5, 102));
+    assert_eq!(timeline.takeover()["from"], "B");
 }
 
 #[test]

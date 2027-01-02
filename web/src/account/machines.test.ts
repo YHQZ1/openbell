@@ -75,6 +75,7 @@ describe('asking about the machines', () => {
   it.each([
     ['no answer', undefined, undefined],
     ['a fault', 500, { error: 'broken' }],
+    ['a fault that looks like news', 502, THREE],
     ['something else', 200, { watching: 'yes' }],
   ])('says the service cannot be reached after %s, and asks again', async (_, status, body) => {
     const { server, clock, machines, answer } = store();
@@ -134,6 +135,7 @@ describe('what the service says about the machines', () => {
 
   it.each([
     ['nothing', undefined],
+    ['no word on watching', {}],
     ['two machines', { ...THREE, machines: [A, B] }],
     ['machines out of order', { ...THREE, machines: [B, A, C] }],
     ['an unknown state', { ...THREE, machines: [A, B, { name: 'C', state: 'dead' }] }],
