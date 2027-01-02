@@ -38,7 +38,7 @@ pub(crate) struct Machines {
 
 fn own_addresses() -> String {
     static NEXT: AtomicU16 = AtomicU16::new(0);
-    let first = 20_000 + (std::process::id() % 280) as u16 * 100;
+    let first = 20_000 + (std::process::id() % 120) as u16 * 100;
     let port = first + NEXT.fetch_add(3, Ordering::SeqCst);
     format!(
         "127.0.0.1:{port},127.0.0.1:{},127.0.0.1:{}",
