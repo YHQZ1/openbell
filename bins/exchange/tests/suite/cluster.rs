@@ -384,12 +384,17 @@ fn a_frozen_leader_confirms_nothing_when_it_wakes_and_gives_up_the_lead() {
     let (new, _) = machines.leader_among(&others);
     signal(machines.machine(old), "-CONT");
 
+    let woke = Instant::now();
     let mut heard_from_the_old = Orders::default();
     while let Ok(packet) = read_packet(&client.socket) {
         if let ServerPacket::SequencedData(message) = ServerPacket::decode(&packet).unwrap() {
             heard_from_the_old.heard.push(message.to_vec());
         }
     }
+    assert!(
+        woke.elapsed() < Duration::from_secs(5),
+        "the old leader kept its client"
+    );
     let confirmed_since = heard_from_the_old
         .accepted()
         .into_iter()

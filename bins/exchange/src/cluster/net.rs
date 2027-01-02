@@ -293,6 +293,82 @@ mod tests {
         assert!(closed(&ours));
     }
 
+    fn free_address() -> SocketAddr {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.local_addr().unwrap()
+    }
+
+    fn machine_a(b: SocketAddr) -> (Peers, SocketAddr) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let addresses = [address, b, free_address()];
+        let notices: Notices = Arc::new(|_| {});
+        let deliver: Deliver = Arc::new(|_, _| true);
+        let peers = start(hello(Id::A), listener, addresses, deliver, &notices).unwrap();
+        (peers, address)
+    }
+
+    fn is_dropped(socket: &mut TcpStream) -> bool {
+        use std::io::Read;
+
+        socket
+            .set_read_timeout(Some(Duration::from_secs(10)))
+            .unwrap();
+        match socket.read(&mut [0]) {
+            Ok(read) => read == 0,
+            Err(error) => error.kind() == io::ErrorKind::ConnectionReset,
+        }
+    }
+
+    #[test]
+    fn a_connection_that_never_says_hello_is_dropped() {
+        let (_peers, address) = machine_a(free_address());
+
+        assert!(is_dropped(&mut TcpStream::connect(address).unwrap()));
+    }
+
+    #[test]
+    fn a_machine_that_connects_again_replaces_its_older_connection() {
+        let (_peers, address) = machine_a(free_address());
+        let Ok(mut first) = connect(hello(Id::B), Id::A, address) else {
+            panic!("the first was refused");
+        };
+        assert!(!closed(&first));
+
+        let second = connect(hello(Id::B), Id::A, address);
+
+        assert!(second.is_ok());
+        assert!(is_dropped(&mut first));
+    }
+
+    #[test]
+    fn what_waited_while_a_machine_was_away_is_not_sent_when_it_returns() {
+        let b = free_address();
+        let (peers, _) = machine_a(b);
+        let check = |term| {
+            let mut frame = Vec::new();
+            Frame::Check {
+                term,
+                clock: 0,
+                state: None,
+            }
+            .encode(&mut frame);
+            frame
+        };
+        peers.send(Id::B, check(1));
+        thread::sleep(AGAIN_AFTER * 3);
+
+        let listener = TcpListener::bind(b).unwrap();
+        let (mut socket, _) = listener.accept().unwrap();
+        let mut body = Vec::new();
+        read_frame(&mut socket, &mut body).unwrap();
+        socket.write_all(&encoded(hello(Id::B))).unwrap();
+        peers.send(Id::B, check(2));
+
+        let first = read_frame(&mut socket, &mut body).unwrap();
+        assert!(matches!(first, Frame::Check { term: 2, .. }));
+    }
+
     #[test]
     fn a_frame_for_a_machine_with_a_full_queue_is_dropped_without_waiting() {
         let (queue, frames) = sync_channel(1);

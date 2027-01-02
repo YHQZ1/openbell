@@ -197,7 +197,6 @@ struct Driver {
 
     leading: bool,
     open: bool,
-    turning_day: bool,
     too_far_behind: [bool; 3],
 
     points: VecDeque<State>,
@@ -252,7 +251,6 @@ impl Driver {
             waiting: Vec::new(),
             leading: false,
             open: false,
-            turning_day: false,
             too_far_behind: [false; 3],
             points: VecDeque::new(),
             awaited: None,
@@ -495,7 +493,6 @@ impl Driver {
 
     fn set_leading(&mut self, leading: bool, gateway: &Gateway) {
         self.leading = leading;
-        self.turning_day = false;
         self.too_far_behind = [false; 3];
         self.waiting.clear();
         if leading {
@@ -674,7 +671,6 @@ impl Driver {
     }
 
     fn new_day(&mut self, day: Day, number: u64, time: u64) -> Result<(), Error> {
-        self.turning_day = false;
         if day <= self.book.today.day {
             return Ok(());
         }
@@ -724,7 +720,7 @@ impl Driver {
         }
         if due {
             commands.try_iter().take(COMMANDS_WAITING).for_each(drop);
-            if !self.turning_day && caught_up {
+            if caught_up {
                 let today = Day::of(self.stamp());
                 let close = self
                     .book
@@ -736,7 +732,6 @@ impl Driver {
                     .chain([Entry::NewDay(today)])
                     .map(Entry::encode)
                     .collect();
-                self.turning_day = true;
                 self.propose(gateway, peers)?;
             }
         } else if self.open && self.last - self.applied < MOST_UNCOMMITTED {

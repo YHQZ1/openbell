@@ -360,12 +360,18 @@ fn at_midnight_the_new_day_is_the_last_message_of_its_batch_and_orders_wait_for_
             Entry::NewDay(day("20270105"))
         ]
     );
-    assert_eq!(rig.driver.current.get().session, "OB20270104");
+    let ending = rig.driver.current.get();
+    assert_eq!(ending.session, "OB20270104");
+    let feed = ending.stream(crate::today::To::Feed);
+    let before_the_close = feed.next_number();
+    assert!(!feed.is_ended());
 
     rig.follower_answers = true;
     rig.until("the day changes", |rig| {
         rig.driver.current.get().session == "OB20270105"
     });
+    assert!(feed.next_number() > before_the_close, "the close was told");
+    assert!(feed.is_ended());
     let stamped = batches[0].entries[1].time;
     let next = rig
         .asked
@@ -880,6 +886,7 @@ fn what_was_saved_beyond_a_day_is_not_sent_from_its_file() {
     let (files, start) = opened(folder.path());
 
     assert_eq!((start.opening_through, start.end), (3, 4));
+    assert_eq!(start.last_time, at(NOON));
     assert_eq!(numbers(&files, 2), [2, 3]);
     assert_eq!(numbers(&files, 4), [4]);
 }
@@ -920,4 +927,229 @@ fn a_follower_stops_applying_where_the_committed_number_is() {
     rig.for_a_while(Duration::from_millis(50));
 
     assert_eq!(rig.replies(), 1);
+}
+
+#[test]
+fn a_person_who_joined_keeps_their_account_past_midnight() {
+    let person = Account(openbell_protocol::door::FIRST_ACCOUNT);
+    let mut rig = Rig::leader();
+    let join = Command::Join {
+        account: person,
+        amount: 50_000,
+    };
+    rig.orders.send((day(FIRST), join)).unwrap();
+    rig.until("they join", |rig| rig.driver.book.engine.joined(person));
+
+    rig.clock.store(at("20270105T000001"), Ordering::SeqCst);
+    rig.until("the day changes", |rig| {
+        rig.driver.current.get().session == "OB20270105"
+    });
+
+    assert!(rig.driver.book.engine.joined(person));
+}
+
+#[test]
+fn an_order_sent_on_another_day_is_not_taken() {
+    let mut rig = Rig::leader();
+
+    rig.orders.send((day("20270103"), order(1))).unwrap();
+    rig.order(2);
+    rig.until("a reply", |rig| rig.replies() > 0);
+    rig.for_a_while(Duration::from_millis(20));
+
+    assert_eq!(rig.replies(), 1);
+}
+
+#[test]
+fn a_new_day_that_has_already_begun_changes_nothing() {
+    let mut rig = Rig::new();
+    let again = peer::Entry {
+        time: at(NOON),
+        bytes: Entry::NewDay(day(FIRST)).encode(),
+    };
+    let today = rig.driver.current.get();
+
+    rig.b_says(append(1, 0, 1, 1), vec![again]);
+    rig.until("it is applied", |rig| rig.driver.applied == 1);
+
+    assert!(Arc::ptr_eq(&today, &rig.driver.current.get()));
+    assert!(
+        !rig.asked
+            .iter()
+            .any(|job| matches!(job, Job::NextDay { .. }))
+    );
+}
+
+#[test]
+fn a_third_batch_waits_until_one_of_two_is_saved() {
+    let mut rig = Rig::leader();
+    rig.batches_are_saved = false;
+    rig.asked.clear();
+
+    for request in 1..=3 {
+        rig.order(request);
+        rig.until("the order is taken or must wait", |rig| {
+            rig.saved_batches().len() == request.min(2) as usize
+        });
+    }
+    rig.for_a_while(Duration::from_millis(20));
+
+    assert_eq!(rig.saved_batches().len(), 2);
+}
+
+#[test]
+fn no_more_orders_are_taken_while_too_many_are_uncommitted() {
+    let mut rig = Rig::leader();
+    rig.asked.clear();
+    let last = rig.driver.last;
+    rig.driver.last = rig.driver.applied + MOST_UNCOMMITTED;
+
+    rig.order(1);
+    rig.turn().unwrap();
+    assert!(rig.saved_batches().is_empty());
+
+    rig.driver.last = last;
+    rig.until("the reply", |rig| rig.replies() == 1);
+}
+
+fn sent_to_b(rig: &Rig) -> usize {
+    rig.to_b.try_iter().count()
+}
+
+#[test]
+fn only_a_batch_of_the_right_term_is_sent_and_removing_it_frees_what_was_held() {
+    let mut rig = Rig::leader();
+    let older = append(1, 0, 1, 0);
+    let other_term = append(rig.driver.raft.term() + 1, 0, 1, 0);
+    let heartbeat = append(1, 1, 0, 1);
+
+    rig.driver.send(Id::B, older, &rig.peers);
+    assert_eq!(sent_to_b(&rig), 1);
+    rig.driver.send(Id::B, other_term, &rig.peers);
+    rig.driver.send(Id::B, heartbeat, &rig.peers);
+    assert_eq!(sent_to_b(&rig), 0);
+
+    rig.driver.forget_from(1);
+    rig.driver.send(Id::B, heartbeat, &rig.peers);
+    assert_eq!(sent_to_b(&rig), 1);
+    rig.driver.load(1);
+    let loads = rig
+        .jobs
+        .try_iter()
+        .filter(|job| matches!(job, Job::Load { .. }))
+        .count();
+    assert_eq!(
+        loads, 2,
+        "a load of what was removed must not block the next"
+    );
+}
+
+#[test]
+fn a_change_of_leader_forgets_what_was_held_and_who_was_too_far_behind() {
+    let mut rig = Rig::leader();
+    let batch = append(1, 0, 1, 0);
+    let missing = append(rig.driver.raft.term() + 1, 0, 1, 0);
+    rig.driver.send(Id::B, missing, &rig.peers);
+
+    rig.driver.set_leading(false, &rig.gateway);
+    rig.driver.send(Id::B, append(1, 1, 0, 1), &rig.peers);
+    assert_eq!(sent_to_b(&rig), 1);
+
+    rig.driver.too_far_behind = [true; 3];
+    rig.driver.set_leading(true, &rig.gateway);
+    rig.driver.send(Id::B, batch, &rig.peers);
+    assert_eq!(sent_to_b(&rig), 1);
+}
+
+#[test]
+fn a_batch_stays_in_memory_until_it_is_applied() {
+    let mut rig = Rig::new();
+    rig.b_says(append(1, 0, 1, 0), orders(at(NOON), &[1]));
+    rig.until("it is kept", |rig| !rig.driver.recent.is_empty());
+
+    rig.driver.recent_bytes += MOST_RECENT_BYTES;
+    rig.driver.forget_old_batches();
+    assert_eq!(rig.driver.recent.len(), 1);
+
+    rig.driver.applied = 1;
+    rig.driver.forget_old_batches();
+    assert!(rig.driver.recent.is_empty());
+}
+
+#[test]
+fn a_second_state_is_awaited_once_the_first_was_compared() {
+    let empty = || {
+        vec![peer::Entry {
+            time: at(NOON),
+            bytes: Vec::new(),
+        }]
+    };
+    let say = |rig: &Rig, number, fingerprint| {
+        rig.deliver(Event::Peer(
+            Id::B,
+            Frame::Check {
+                term: 1,
+                clock: at(NOON),
+                state: Some(State {
+                    number,
+                    fingerprint,
+                }),
+            },
+        ));
+    };
+    let mut rig = Rig::new();
+    let ours = rig.driver.book.engine.fingerprint();
+    say(&rig, 1, ours);
+    rig.turn().unwrap();
+    rig.b_says(append(1, 0, 1, 1), empty());
+    rig.until("the first is applied", |rig| rig.driver.applied == 1);
+
+    say(&rig, 2, ours ^ 1);
+    rig.turn().unwrap();
+    rig.b_says(append(1, 1, 1, 2), empty());
+    let ended = std::iter::repeat_with(|| rig.turn())
+        .take(100)
+        .find_map(Result::err);
+
+    assert!(matches!(ended, Some(Error::Diverged { number: 2, .. })));
+}
+
+#[test]
+fn the_disk_does_nothing_more_after_a_write_fails() {
+    let folder = tempfile::tempdir().unwrap();
+    let (files, _) = opened(folder.path());
+    let (jobs, work) = channel();
+    let batch = Arc::new(Batch {
+        day: 19_700_101,
+        term: 1,
+        first: 99,
+        entries: orders(at(NOON), &[1]),
+    });
+    jobs.send(Job::Save { batch, ticket: 1 }).unwrap();
+    let ballot = fresh_start().ballot;
+    jobs.send(Job::Ballot { ballot, ticket: 2 }).unwrap();
+    drop(jobs);
+    let (told, done) = channel();
+
+    files.work(&work, |result| told.send(result).is_ok());
+
+    let done: Vec<Done> = done.try_iter().collect();
+    assert!(matches!(done[..], [Done::Failed(_)]));
+}
+
+#[test]
+fn a_file_whose_last_message_has_another_term_is_not_sent() {
+    let folder = tempfile::tempdir().unwrap();
+    drop(first_day(folder.path(), Entry::NewDay(day(SECOND))));
+    let path = folder.path().join(format!("{SECOND}.log"));
+    let previous = openbell_sequencer::Mark { term: 2, number: 3 };
+    drop(
+        openbell_sequencer::Log::create_with_on(&OsDisk, &path, header(day(SECOND)), previous, &[])
+            .unwrap(),
+    );
+
+    let (files, start) = opened(folder.path());
+
+    assert_eq!(start.oldest, 3);
+    assert!(numbers(&files, 1).is_empty());
 }
