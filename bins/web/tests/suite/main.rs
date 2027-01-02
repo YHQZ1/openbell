@@ -1,4 +1,5 @@
 mod away;
+mod cluster;
 mod crash;
 mod exchange;
 mod github;
