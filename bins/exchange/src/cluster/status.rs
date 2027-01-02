@@ -18,9 +18,7 @@ pub(super) fn serve(listener: TcpListener, status: Arc<Mutex<Status>>) -> io::Re
                     continue;
                 };
                 let line = status.lock().unwrap_or_else(PoisonError::into_inner).line();
-                let _reader_gone = connection
-                    .set_nonblocking(true)
-                    .and_then(|()| connection.write_all(line.as_bytes()));
+                let _reader_gone = connection.write_all(line.as_bytes());
             }
         })?;
     Ok(())

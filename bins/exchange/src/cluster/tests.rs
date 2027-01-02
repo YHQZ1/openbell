@@ -1044,6 +1044,9 @@ fn a_new_leader_with_much_to_apply_lets_nobody_in_until_it_has() {
 
     rig.until("it leads", |rig| says(rig).role != Role::Following);
     assert_eq!(says(&rig).role, Role::Leading);
+    rig.until("the orders are confirmed", |rig| {
+        says(rig).confirmed >= 2_500
+    });
     assert!(!rig.gateway.is_open());
     rig.until("it opens its doors", |rig| rig.gateway.is_open());
 
@@ -1348,6 +1351,19 @@ fn what_is_removed_from_the_log_no_longer_counts_as_saved() {
             .iter()
             .any(|job| matches!(job, Job::Remove { from: 1, .. }))
     );
+    assert_eq!(says(&rig).saved, 0);
+}
+
+#[test]
+fn what_was_saved_and_is_then_removed_no_longer_counts_either() {
+    let mut rig = Rig::new();
+    rig.b_says(append(1, 0, 2, 0), orders(at(NOON), &[1, 2]));
+    rig.until("both are saved", |rig| says(rig).saved == 2);
+    rig.batches_are_saved = false;
+
+    rig.b_says(append(2, 0, 1, 0), orders(at(NOON), &[3]));
+    rig.turn().unwrap();
+
     assert_eq!(says(&rig).saved, 0);
 }
 
