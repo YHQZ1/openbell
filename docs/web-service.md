@@ -156,14 +156,16 @@ Cancelling needs no click id: cancelling twice does no more than cancelling once
 
 ## How it follows the exchange
 
-On every connection the service reads its stream from message 1 and rebuilds every portfolio from it, then swaps the new one in. Until then it answers with what it knew before, and sends no orders. Then it:
+When it starts, the service reads its stream from message 1 and builds every portfolio from it. After a lost connection it asks for the message after its last one and carries on with what it has. Until it has caught up it answers with what it knew before, and sends no orders. Then it:
 
 1. Sends `Join` for every account in Postgres that the stream did not show, each with $100,000. A crash between saving a person and opening their account is repaired here.
 2. Sends every bot key, then `KeysReady`.
 
 To learn how much there is to read, it first logs in asking for a message number far beyond the end, which is answered with the next number. Then it logs in again from 1.
 
-A new session name means a new trading day. A message that does not fit what came before makes the service drop the connection and read everything again. It sends a heartbeat every second and gives up on a connection that is silent for 5 seconds.
+A new session name means a new trading day, read from message 1. So does a stream whose last message no longer matches. A message that does not fit what came before makes the service drop the connection and read everything again. It sends a heartbeat every second and gives up on a connection that is silent for 5 seconds, or 3 with several machines.
+
+`door.address` and `feed.address` each take one address or [several](replication.md#how-a-client-finds-the-leader).
 
 Prices for `now` orders come from the public feed, which the service follows separately, rebuilding the books as the [market data service](code-guide.md#the-market-data-service) does.
 

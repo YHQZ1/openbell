@@ -67,7 +67,7 @@ cargo run --release -p openbell-marketdata -- --live --config target/market/exch
 |---|---|
 | `--live` | Follow an exchange instead of playing a file |
 | `--config FILE` | The exchange's config. Only its feed username and password are read |
-| `--feed ADDRESS` | The exchange's feed, `127.0.0.1:7901` if left out |
+| `--feed ADDRESS` | The exchange's feed, `127.0.0.1:7901` if left out. [Several with commas](replication.md#how-a-client-finds-the-leader) for three machines. A viewer then sees `lost` briefly when the leader dies, or nothing but a pause of about 3 s if it freezes |
 | `--port N` | As for replay |
 
 The password is never sent to a browser or printed, and it cannot be given on the command line.
