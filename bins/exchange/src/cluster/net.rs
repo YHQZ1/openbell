@@ -244,6 +244,8 @@ fn objection(ours: Hello, theirs: Hello, expected: Option<Id>) -> Option<String>
 
 #[cfg(test)]
 mod tests {
+    use std::sync::mpsc::channel;
+
     use super::*;
 
     fn hello(machine: Id) -> Hello {
@@ -289,5 +291,24 @@ mod tests {
         thread::sleep(Duration::from_millis(50));
 
         assert!(closed(&ours));
+    }
+
+    #[test]
+    fn a_frame_for_a_machine_with_a_full_queue_is_dropped_without_waiting() {
+        let (queue, frames) = sync_channel(1);
+        let peers = Peers::to([None, Some(queue), None]);
+        let (done, finished) = channel();
+
+        thread::spawn(move || {
+            peers.send(Id::B, vec![1]);
+            peers.send(Id::B, vec![2]);
+            done.send(())
+        });
+
+        assert!(
+            finished.recv_timeout(Duration::from_secs(5)).is_ok(),
+            "it waited for room"
+        );
+        assert_eq!(frames.try_iter().collect::<Vec<_>>(), [vec![1]]);
     }
 }

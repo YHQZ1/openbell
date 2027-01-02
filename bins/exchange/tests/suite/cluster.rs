@@ -3,7 +3,7 @@ use std::fs;
 use std::io::{self, Write};
 use std::net::{SocketAddr, TcpListener};
 use std::path::Path;
-use std::process::Command as Process;
+use std::process::{Command as Process, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU16, Ordering};
 use std::thread;
@@ -642,10 +642,18 @@ fn a_folder_of_one_machine_of_three_is_not_run_alone() {
     machines.leader();
     machines.kill(0);
 
-    let output = Process::new(BINARY)
+    let mut process = Process::new(BINARY)
         .args(machines.homes[0].arguments())
-        .output()
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
         .unwrap();
+    let started = Instant::now();
+    while process.try_wait().unwrap().is_none() && started.elapsed() < PATIENCE {
+        thread::sleep(A_WHILE);
+    }
+    let _already_gone = process.kill();
+    let output = process.wait_with_output().unwrap();
 
     assert!(!output.status.success());
     let said = String::from_utf8_lossy(&output.stderr);
