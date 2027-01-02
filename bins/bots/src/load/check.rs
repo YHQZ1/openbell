@@ -8,6 +8,7 @@ use openbell_sequencer::{Header, Log};
 use crate::portfolio::Portfolio;
 
 const UNITS_IN_A_DOLLAR: u64 = 10_000;
+const NANOS_IN_A_DAY: u64 = 86_400_000_000_000;
 
 #[derive(Default)]
 pub struct Heard {
@@ -48,6 +49,10 @@ fn replay(log: &Path, day: u32) -> Result<Replayed, String> {
             } else {
                 break;
             };
+        if bytes.is_empty() {
+            continue;
+        }
+        let time = time % NANOS_IN_A_DAY;
         let command = Command::decode(bytes).map_err(|error| error.to_string())?;
         match command {
             Command::AddStock { symbol } => replayed.stocks.push(symbol),

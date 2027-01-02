@@ -81,6 +81,7 @@ impl Market {
             self.folder.path(),
             self.ports,
             Some(now),
+            &[],
         )
         .unwrap()
     }
