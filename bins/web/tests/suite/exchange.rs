@@ -22,7 +22,7 @@ pub(crate) const DOOR_USER: &str = "door";
 pub(crate) const DOOR_PASSWORD: &str = "doorsecret";
 pub(crate) const FEED_USER: &str = "feed";
 pub(crate) const FEED_PASSWORD: &str = "feedsecret";
-const IDLE: Duration = Duration::from_secs(3);
+const IDLE: Duration = Duration::from_millis(2_500);
 const MAKER_CASH: u64 = 1_000_000_000_000;
 const MAKER_SHARES: u64 = 1_000_000_000;
 
