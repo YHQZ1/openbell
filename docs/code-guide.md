@@ -421,6 +421,7 @@ The exchange refuses to start if the newest log is later than its clock, and nev
 | `cluster/mod.rs` | The core thread of three machines: drives `raft`, applies, opens and closes the doors |
 | `cluster/files.rs` | Its disk thread, and what is read at start |
 | `cluster/net.rs` | Its connections to the other two |
+| `cluster/pace.rs` | How long a leader [rests for a follower](replication.md#letting-a-follower-catch-up) |
 | `gateway.rs` | Connections: login, reading orders, writing replies |
 | `server.rs` | Opening the log and starting the threads |
 
