@@ -4,7 +4,7 @@ Last updated: 2 January 2027
 
 **Now:** stage 4 of 5, [fast and big](stage-4-fast-and-big.md). Stages 1, 2 and 3 are finished.
 
-**Next:** bigger batches.
+**Next:** finding orders faster.
 
 ## Stage 1
 
@@ -44,7 +44,7 @@ Last updated: 2 January 2027
 ## Stage 4
 
 - [x] Design, approved by the owner in advance
-- [ ] Bigger batches
+- [x] Bigger batches: [three machines keep up with 150,000 to 200,000 orders a second](benchmarks.md#bigger-batches)
 - [ ] Finding orders faster
 - [ ] A day that fits in memory
 - [ ] A frozen leader
@@ -115,4 +115,4 @@ Last updated: 2 January 2027
 
 **2 January 2027.** Built the page that [shows the three machines](pages.md), which finishes stage 3. In a browser, with a pretend GitHub, a person bought shares, the leader was frozen and the next one killed, and trading resumed each time with the same cash and shares in the portfolio. Review found that restarting all three machines could be reported as a takeover, which is fixed and has a test. Not tried: Safari, Firefox, a real phone or a screen reader. The owner approved the designs for stages 4 and 5 in advance, and will read them afterwards.
 
-**2 January 2027.** Published [v0.3.0](https://github.com/YHQZ1/openbell/releases/tag/v0.3.0), the end of stage 3. Wrote the [design for stage 4](stage-4-fast-and-big.md).
+**2 January 2027.** Published [v0.3.0](https://github.com/YHQZ1/openbell/releases/tag/v0.3.0), the end of stage 3. Wrote the [design for stage 4](stage-4-fast-and-big.md). Raised the batch limit and the queue in front of it from about 1,000 to 4,000, [measured before and after](benchmarks.md#bigger-batches).

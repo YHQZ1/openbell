@@ -77,9 +77,9 @@ A workflow that is started by hand builds the exchange on GitHub's free Linux ma
 
 ## Done when
 
-- [ ] One machine keeps up with more than 300,000 orders a second in all three passes, or the page shows what stops it.
-- [ ] Three machines keep up with more than 125,000 a second in all three passes, or the page shows what stops it.
-- [ ] At 100,000 orders a second, 99 in 100 are confirmed no later than before.
+- [x] One machine keeps up with more than 300,000 orders a second in all three passes, or the page shows what stops it. With 2 clients it kept up with 500,000. With 8 it kept up with 300,000 every time and 400,000 once in three, and [what limits it now](benchmarks.md#what-limits-it-now) is matching, then the disk.
+- [x] Three machines keep up with more than 125,000 a second in all three passes, or the page shows what stops it. They kept up with [150,000 from 8 clients and 200,000 from 2](benchmarks.md#before-and-after).
+- [x] At 100,000 orders a second, 99 in 100 are confirmed no later than before.
 - [ ] Memory stops growing with the number of orders sent, shown by a run of at least two hours.
 - [ ] After that run the copies agree, money balances, and a restart gives the same state.
 - [ ] Clients of a frozen leader are trading again within 2 seconds.
