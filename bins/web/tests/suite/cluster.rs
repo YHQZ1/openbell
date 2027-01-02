@@ -653,7 +653,14 @@ async fn trade_through(blow: Blow, starting_at: u32, kills: &[u64], lasting: u64
         done.cut_off_by_midnight,
         outcome.health.to_string().lines().next().unwrap()
     );
-    assert!(done.accepted.len() > 10);
+    if over_midnight {
+        assert!(
+            done.accepted.iter().any(|(day, ..)| *day != first_day),
+            "no click was answered in the new day"
+        );
+    } else {
+        assert!(done.accepted.len() > 10);
+    }
     if blow == Blow::Kill {
         assert!(!viewer_pauses.is_empty(), "the viewer never noticed");
     } else {
