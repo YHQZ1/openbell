@@ -192,6 +192,12 @@ struct Held {
     last: Vec<u8>,
 }
 
+impl Held {
+    fn can_go_on_in(&self, session: &str, end: u64) -> bool {
+        self.session == session && self.next <= end && self.next > 1
+    }
+}
+
 struct Attached {
     connection: Connection,
     behind: u64,
@@ -212,8 +218,12 @@ impl Follower {
         };
         let behind =
             session < held.session.as_str() || (session == held.session && end < held.next);
+        if !behind || !self.machines.several() {
+            self.behind_since = None;
+            return false;
+        }
         let since = *self.behind_since.get_or_insert_with(Instant::now);
-        behind && self.machines.several() && since.elapsed() < A_MACHINE_CAN_BE_BEHIND_FOR
+        since.elapsed() < A_MACHINE_CAN_BE_BEHIND_FOR
     }
 
     async fn attach(&mut self) -> Result<Attached, Failed> {
@@ -223,14 +233,10 @@ impl Follower {
         if self.only_behind(end, &session) {
             return Err(Failed::Network);
         }
-        self.behind_since = None;
-        if self
+        self.held = self
             .held
-            .as_ref()
-            .is_some_and(|held| held.session != session || held.next > end || held.next == 1)
-        {
-            self.held = None;
-        }
+            .take()
+            .filter(|held| held.can_go_on_in(&session, end));
         let next = self.held.as_ref().map_or(1, |held| held.next);
         let from = if self.held.is_some() {
             next.saturating_sub(1)
@@ -392,5 +398,52 @@ impl Follower {
         }
         heard.send(Heard::Lost).await.map_err(|_| Nobody)?;
         Ok(silent)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const TODAY: &str = "OB20270105";
+
+    fn held(next: u64) -> Held {
+        Held {
+            session: TODAY.to_owned(),
+            next,
+            last: b"last".to_vec(),
+        }
+    }
+
+    #[test]
+    fn it_goes_on_only_in_the_same_session_with_at_least_as_many_messages() {
+        assert!(held(5).can_go_on_in(TODAY, 5));
+        assert!(held(5).can_go_on_in(TODAY, 9));
+        assert!(!held(5).can_go_on_in(TODAY, 4));
+        assert!(!held(5).can_go_on_in("OB20270106", 9));
+        assert!(!held(1).can_go_on_in(TODAY, 9));
+    }
+
+    #[test]
+    fn a_machine_may_be_behind_for_five_seconds_each_time() {
+        let machines: Machines = "127.0.0.1:1,127.0.0.1:2".parse().unwrap();
+        let mut follower = Follower {
+            config: LinkConfig {
+                address: machines.clone(),
+                username: String::new(),
+                password: String::new(),
+            },
+            machines,
+            held: Some(held(5)),
+            behind_since: None,
+        };
+        let long_ago = Instant::now().checked_sub(A_MACHINE_CAN_BE_BEHIND_FOR);
+
+        assert!(follower.only_behind(4, TODAY));
+        assert!(follower.only_behind(9, "OB20270104"));
+        follower.behind_since = long_ago;
+        assert!(!follower.only_behind(4, TODAY));
+        assert!(!follower.only_behind(5, TODAY));
+        assert!(follower.only_behind(4, TODAY));
     }
 }

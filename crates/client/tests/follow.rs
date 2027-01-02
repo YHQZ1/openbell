@@ -256,6 +256,7 @@ enum Machine {
     Silent,
     Leads { messages: u64, day: &'static str },
     Refuses,
+    QuietForAWhile,
 }
 
 struct Fake {
@@ -317,6 +318,16 @@ fn machine(first: Machine) -> Fake {
                         if let Machine::Silent = *state.lock().unwrap() {
                             thread::sleep(Duration::from_secs(30));
                         }
+                    }
+                    Machine::QuietForAWhile => {
+                        let accepted = ServerPacket::LoginAccepted {
+                            session: DAY.as_bytes(),
+                            sequence: 1,
+                        };
+                        say(&mut socket, &accepted);
+                        thread::sleep(Duration::from_millis(1_500));
+                        say(&mut socket, &ServerPacket::SequencedData(b"1"));
+                        thread::sleep(Duration::from_secs(30));
                     }
                     Machine::NotLeading | Machine::Silent => {
                         thread::sleep(Duration::from_secs(30));
@@ -466,6 +477,50 @@ fn a_machine_that_is_behind_for_a_moment_is_passed_over() {
     b.becomes(leads(4));
 
     assert_eq!(lines(&news, 3), ["lost", "joined 1 behind", "4"]);
+}
+
+#[test]
+fn a_machine_may_be_behind_again_long_after_the_first_time() {
+    let [a, b] = [machine(leads(3)), machine(Machine::NotLeading)];
+    let news = following(&[&a, &b]);
+    lines(&news, 4);
+    a.becomes(leads(1));
+    thread::sleep(Duration::from_millis(300));
+    a.becomes(leads(4));
+    assert_eq!(lines(&news, 3), ["lost", "joined 1 behind", "4"]);
+    thread::sleep(Duration::from_secs(5));
+
+    a.becomes(leads(1));
+    thread::sleep(Duration::from_millis(300));
+    a.becomes(leads(5));
+
+    assert_eq!(lines(&news, 3), ["lost", "joined 1 behind", "5"]);
+}
+
+#[test]
+fn a_second_of_quiet_after_the_login_is_not_silence() {
+    let [a, b] = [
+        machine(Machine::QuietForAWhile),
+        machine(Machine::NotLeading),
+    ];
+
+    let news = following(&[&a, &b]);
+
+    assert_eq!(lines(&news, 2), ["joined 0 behind", "1"]);
+}
+
+#[test]
+fn a_full_round_is_counted_from_the_machine_last_found() {
+    let alone = Duration::from_secs(9);
+    let mut machines: Machines = "127.0.0.1:1,127.0.0.1:2,127.0.0.1:3".parse().unwrap();
+    assert!(machines.try_next(alone).is_zero());
+    assert!(machines.try_next(alone).is_zero());
+
+    machines.found();
+
+    assert!(machines.try_next(alone).is_zero());
+    assert!(machines.try_next(alone).is_zero());
+    assert!(!machines.try_next(alone).is_zero());
 }
 
 #[test]
