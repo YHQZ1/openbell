@@ -96,11 +96,11 @@ In stage 2, `exchange` holds the gateway, sequencer and engine in one program. I
 | 1. Replay | A real Nasdaq day playing in a live terminal | The book rebuilds with no errors ([spec](stage-1-replay.md)) |
 | 2. Exchange | Bots trading with each other | Replaying the log gives an identical state ([spec](stage-2-exchange.md)) |
 | 3. Unkillable | Kill the leader at full load | Thousands of simulated crashes, no lost or repeated trade ([design](stage-3-unkillable.md)) |
-| 4. Fast and big | Published latency numbers | Anyone can rerun the benchmark on Linux |
+| 4. Fast and big | Published latency numbers | Anyone can rerun the benchmark on Linux ([design](stage-4-fast-and-big.md)) |
 | 5. Full venue | Auctions, surveillance, ledger, control room | The ledger balances after every chaos run |
 
 ## Limits and open points
 
 - **Market data terms.** Nasdaq's sample files are publicly downloadable, but I found no licence for them. We use them locally, never commit them, and don't host a public replay until that is settled. The public demo uses data from our own exchange.
-- **Development is on a Mac.** Correctness work is fine there. Latency numbers must come from Linux.
-- **Multicast** is not supported by default on most cloud networks, so stage 4 needs a deployment decision.
+- **Development is on a Mac.** Correctness work is fine there. Figures from it say little about a Linux server, and no server will be rented, so [stage 4](stage-4-fast-and-big.md#6-linux) says what its figures are worth.
+- **Multicast** is not supported by default on most cloud networks, so [stage 4 leaves it out](stage-4-fast-and-big.md#the-choices).

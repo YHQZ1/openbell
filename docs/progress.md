@@ -2,9 +2,9 @@
 
 Last updated: 2 January 2027
 
-**Now:** stages 1, 2 and 3 of 5 are finished.
+**Now:** stage 4 of 5, [fast and big](stage-4-fast-and-big.md). Stages 1, 2 and 3 are finished.
 
-**Next:** the design for stage 4.
+**Next:** bigger batches.
 
 ## Stage 1
 
@@ -41,12 +41,21 @@ Last updated: 2 January 2027
 - [x] [Killing real leaders under load](benchmarks.md#killing-leaders-under-load)
 - [x] [The page that shows the three machines](pages.md)
 
+## Stage 4
+
+- [x] Design, approved by the owner in advance
+- [ ] Bigger batches
+- [ ] Finding orders faster
+- [ ] A day that fits in memory
+- [ ] A frozen leader
+- [ ] Hours of load
+- [ ] Linux
+
 ## Open questions
 
 | Question | Needed by |
 |---|---|
 | What do the terms of Nasdaq's sample data allow? | Before publishing any demo or recording that shows it |
-| How to run multicast in the cloud, which mostly does not support it? | Stage 4 |
 
 ## Log
 
@@ -105,3 +114,5 @@ Last updated: 2 January 2027
 **2 January 2027.** [Killed the leader 1,000 times](benchmarks.md#killing-leaders-under-load) at 100,000 orders a second, and followers 332 times. No confirmed order was lost or repeated, and trading resumed in 0.5 seconds (median) and 1.5 at most. The run also led to a fix that lets a machine that is far behind catch up under load. Review planted 13 bugs: six got past the tests and are now caught. All three programs shared one Mac and one disk.
 
 **2 January 2027.** Built the page that [shows the three machines](pages.md), which finishes stage 3. In a browser, with a pretend GitHub, a person bought shares, the leader was frozen and the next one killed, and trading resumed each time with the same cash and shares in the portfolio. Review found that restarting all three machines could be reported as a takeover, which is fixed and has a test. Not tried: Safari, Firefox, a real phone or a screen reader. The owner approved the designs for stages 4 and 5 in advance, and will read them afterwards.
+
+**2 January 2027.** Published [v0.3.0](https://github.com/YHQZ1/openbell/releases/tag/v0.3.0), the end of stage 3. Wrote the [design for stage 4](stage-4-fast-and-big.md).

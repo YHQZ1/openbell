@@ -186,6 +186,7 @@ Folders are added when they have working code in them.
 | [Stage 2](docs/stage-2-exchange.md) | Design of the exchange |
 | [Stage 2, people](docs/stage-2-people.md) | Design for login and trading for people |
 | [Stage 3](docs/stage-3-unkillable.md) | Design of the three copies |
+| [Stage 4](docs/stage-4-fast-and-big.md) | Design for speed and long days, being built |
 | [Progress](docs/progress.md) | What is done, what is next and what is undecided |
 | [Code guide](docs/code-guide.md) | A walk through the code for people newer to Rust |
 | [Finance](docs/finance.md) | Trading terms in plain words |
