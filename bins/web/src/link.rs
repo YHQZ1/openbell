@@ -56,6 +56,24 @@ impl Wire {
         self.closed.notify_one();
     }
 
+    #[cfg(test)]
+    pub(crate) async fn idle() -> Self {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let socket = TcpStream::connect(listener.local_addr().unwrap())
+            .await
+            .unwrap();
+        Self {
+            socket: Arc::new(Mutex::new(socket.into_split().1)),
+            closed: Arc::default(),
+            distrusted: Arc::default(),
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn is_distrusted(&self) -> bool {
+        self.distrusted.load(Ordering::SeqCst)
+    }
+
     async fn packet(&self, packet: &ClientPacket<'_>) -> io::Result<()> {
         let mut bytes = Vec::new();
         packet.encode(&mut bytes).map_err(io::Error::other)?;

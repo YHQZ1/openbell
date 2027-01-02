@@ -6,7 +6,7 @@ use openbell_replay::Market;
 use tokio::sync::mpsc;
 
 use crate::config::LinkConfig;
-use crate::link::{self, Heard};
+use crate::link::{self, Heard, Wire};
 use crate::say;
 
 const WAITING: usize = 1_024;
@@ -60,35 +60,10 @@ impl Prices {
         let prices = Self::default();
         let (tell, mut heard) = mpsc::channel(WAITING);
         tokio::spawn(link::follow("feed", config, tell));
-        let books = Arc::clone(&prices.books);
+        let mut reader = Reader::of(&prices);
         tokio::spawn(async move {
-            let mut wire = None;
             while let Some(news) = heard.recv().await {
-                match news {
-                    Heard::Joined {
-                        wire: joined,
-                        behind,
-                        resumed,
-                        ..
-                    } => {
-                        wire = Some(joined);
-                        lock(&books).joined(behind, resumed);
-                    }
-                    Heard::Message(bytes) => {
-                        if wire.is_some()
-                            && let Err(error) = lock(&books).hear(&bytes)
-                        {
-                            say(&format!("feed: a message cannot be read: {error}"));
-                            if let Some(wire) = wire.take() {
-                                wire.start_over();
-                            }
-                        }
-                    }
-                    Heard::Lost => {
-                        wire = None;
-                        lock(&books).connected = false;
-                    }
-                }
+                reader.hear(news);
             }
         });
         prices
@@ -113,6 +88,56 @@ impl Prices {
         level
             .map(|level| u64::from(level.price.0))
             .ok_or(NoPrice::NobodyThere)
+    }
+}
+
+struct Reader {
+    books: Arc<Mutex<Books>>,
+    wire: Option<Wire>,
+    must_start_over: bool,
+}
+
+impl Reader {
+    fn of(prices: &Prices) -> Self {
+        Self {
+            books: Arc::clone(&prices.books),
+            wire: None,
+            must_start_over: false,
+        }
+    }
+
+    fn hear(&mut self, news: Heard) {
+        match news {
+            Heard::Joined { wire, resumed, .. } if resumed && self.must_start_over => {
+                wire.start_over();
+            }
+            Heard::Joined {
+                wire,
+                behind,
+                resumed,
+                ..
+            } => {
+                self.must_start_over = false;
+                self.wire = Some(wire);
+                lock(&self.books).joined(behind, resumed);
+            }
+            Heard::Message(bytes) if self.wire.is_some() => {
+                let heard = lock(&self.books).hear(&bytes);
+                if let Err(error) = heard {
+                    say(&format!("feed: a message cannot be read: {error}"));
+                    self.must_start_over = true;
+                    lock(&self.books).connected = false;
+                    if let Some(wire) = self.wire.take() {
+                        wire.start_over();
+                    }
+                }
+            }
+            Heard::Message(_) => {}
+            Heard::Lost => {
+                self.wire = None;
+                lock(&self.books).connected = false;
+            }
+        }
     }
 }
 
@@ -167,5 +192,31 @@ mod tests {
         assert_eq!(prices.known(STOCK), Some(true));
         assert_eq!(prices.best(STOCK, Side::Buy), Ok(500));
         assert_eq!(prices.best(STOCK, Side::Sell), Err(NoPrice::NobodyThere));
+    }
+
+    #[tokio::test]
+    async fn after_an_unreadable_message_it_never_carries_on_from_what_it_holds() {
+        let prices = Prices::default();
+        let mut reader = Reader::of(&prices);
+        let joined = |wire: &Wire, resumed| Heard::Joined {
+            wire: wire.clone(),
+            session: String::new(),
+            behind: 0,
+            resumed,
+        };
+        let wires = [Wire::idle().await, Wire::idle().await, Wire::idle().await];
+        reader.hear(joined(&wires[0], false));
+        assert_eq!(prices.known(STOCK), Some(false));
+        reader.hear(Heard::Message(b"nonsense".to_vec()));
+        reader.hear(Heard::Lost);
+
+        reader.hear(joined(&wires[1], true));
+
+        assert!(wires[1].is_distrusted());
+        assert_eq!(prices.known(STOCK), None);
+        reader.hear(Heard::Lost);
+        reader.hear(joined(&wires[2], false));
+        assert!(!wires[2].is_distrusted());
+        assert_eq!(prices.known(STOCK), Some(false));
     }
 }
