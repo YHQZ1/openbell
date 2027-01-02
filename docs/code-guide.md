@@ -616,13 +616,14 @@ cargo build --release -p openbell-exchange -p openbell-bots
 ./target/release/openbell-load --rates 1000,50000 --clients 2,32 --seconds 10
 ```
 
-For each number of clients and each rate it starts a fresh exchange on free ports with a temporary log, sends new orders, prints one row and checks the result. [The results](benchmarks.md#the-exchange-under-load) are in the benchmarks page.
+For each number of clients and each rate it starts a fresh exchange on free ports with a temporary log, sends new orders, prints one row and checks the result. With `--machines 3` it starts [three machines](replication.md), sends to the one that leads and checks the leader's log. [The results](benchmarks.md#the-exchange-under-load) are in the benchmarks page.
 
 | File | What it holds |
 |---|---|
 | `load/timing.rs` | The timetable, the delays and the percentiles |
 | `load/drive.rs` | The clients: one thread sends and one reads, for each |
 | `load/exchange.rs` | Starting and stopping the exchange program |
+| `load/cluster.rs` | With `--machines 3`: starting three and finding the leader |
 | `load/check.rs` | Replaying the log and comparing it with what the clients heard |
 
 **The timetable is fixed before the run starts.** Order number `n` is due at a known moment, whatever the exchange is doing. A sender that is held up sends the late orders at once, and each delay is counted from when the order was due, not from when it left. Otherwise a stall would stop the sender too, and the orders that should have suffered it would never be measured.

@@ -92,11 +92,50 @@ Set `OPENBELL_CRASH_SEED` to reuse a seed. It repeats the orders, but not the ex
 
 As above, **none of it is a power failure**, and all three machines run on one computer, so the network never splits or delays. The [simulator](raft.md) covers those for the rules, not for the driver.
 
-The kill test kills the leader again and again and prints how long each takeover took, from the kill to an order confirmed by the next leader. It fails if 99 in 100 is not under 2 seconds. The normal run kills four times:
+### Killing leaders under load
+
+`bins/exchange/tests/suite/kills.rs`. Several clients send new orders to three real programs on a fixed timetable, and the leader gets `SIGKILL` at a random moment. Each client finds the new leader, sends again what had no answer, with the same numbers, and its last 3 answered orders too, then carries on at the same rate. The killed machine is started again and must catch up, with the load still running, before the next kill: its log must become as long as the other follower's was a moment earlier. Every fourth round kills a follower instead.
+
+A kill waits until every client has had 50 more orders accepted, and so does the end of a round with a follower dead. A slow computer makes the test slower, not emptier.
+
+After every round, for each client:
+
+- The numbers of the accepted orders run 1, 2, 3 and so on as they are heard, so none is lost and none happens twice.
+- What it heard is, byte for byte and in order, what the leader's stream holds, and it was told of every accepted order there.
+- All three programs are still running. A machine whose [fingerprint differs](replication.md#comparing-copies) from the leader's stops.
+
+Only what is new since the round before is read, and a fresh cluster is started every 8 rounds, so a round costs the same late in the run as early. When a cluster ends, the three logs are replayed and must give one fingerprint.
+
+The **takeover time** runs from the kill to the moment every client has an accepted reply for an order it had not sent before the kill. It is the slowest client's, and includes sending the backlog again.
+
+The normal run kills the leader 4 times at 2,000 orders a second. The long run used for [the published figures](benchmarks.md#killing-leaders-under-load):
 
 ```bash
-OPENBELL_CLUSTER_KILLS=1000 cargo test --release -p openbell-exchange --test suite leaders_killed -- --nocapture
+OPENBELL_CLUSTER_KILLS=1000 OPENBELL_CLUSTER_RATE=100000 cargo test --release -p openbell-exchange --test suite leaders_killed -- --nocapture > kills.log
 ```
+
+It fails at the first thing lost, doubled or different, or if a returned machine has not caught up in 30 seconds, and at the end if 99 takeovers in 100 are not under 2 seconds. Without the leader [resting for a follower](replication.md#letting-a-follower-catch-up), it fails in the first rounds at 2,000 and at 100,000 orders a second.
+
+| Setting | Meaning | Normal |
+|---|---|---|
+| `OPENBELL_CLUSTER_KILLS` | Leader kills | 4 |
+| `OPENBELL_CLUSTER_RATE` | Orders a second, all clients together | 2,000 |
+| `OPENBELL_CLUSTER_CLIENTS` | Clients | 4 |
+| `OPENBELL_CRASH_SEED` | Seed for the moments and the followers chosen. Printed at the start | From the clock |
+
+A seed repeats the choices, not the timing of the machines, so a failure may not repeat.
+
+**Running it in parts.** Give each part its own seed and log. Every round prints a line: `round leader` with the takeover, the time until every client was logged in again and the time to catch up, or `round follower` with the longest wait between two replies with a follower dead, the same with all three alive, and the catch-up. All are in microseconds. This joins the takeovers of any number of parts:
+
+```bash
+cat part*.log | awk '/^round leader/ {print $3}' | sort -n | awk '{t[NR]=$1} END {print NR, "takeovers: fastest", t[1], "median", t[int((NR+1)/2)], "p99", t[int((NR*99+99)/100)], "slowest", t[NR]}'
+```
+
+#### What it does not show
+
+- **No power failure.** A killed program loses nothing it had handed to the system. So a leader that answered before two disks held an order is caught only sometimes: planted as a fault, it failed 2 runs of 3. The core thread's own tests fail on it every time.
+- **One computer and one disk.** The three copies share one drive, there is no network between them, and the clients compete with them for the processor.
+- **No frozen or cut-off machine** under this load. `cluster.rs` freezes machines with little load.
 
 ## Tests for the change of day
 
