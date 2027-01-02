@@ -45,8 +45,8 @@ impl Drop for Cluster {
 
 fn own_ports() -> u16 {
     static NEXT: AtomicU16 = AtomicU16::new(0);
-    let group = u16::try_from(std::process::id() % 300).unwrap();
-    32_000 + group * 40 + NEXT.fetch_add(20, Ordering::SeqCst)
+    let group = u16::try_from(std::process::id() % 299).unwrap();
+    20_000 + group * 40 + NEXT.fetch_add(20, Ordering::SeqCst)
 }
 
 impl Cluster {
