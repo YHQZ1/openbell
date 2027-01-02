@@ -12,6 +12,7 @@ use openbell_protocol::soup::ClientPacket;
 
 use crate::config::{Account, ExchangeConfig, password, symbol};
 use crate::load::check::{Heard, check};
+use crate::load::cluster;
 use crate::load::exchange::Exchange;
 use crate::load::timing::{Answers, Percentiles, Timetable};
 use crate::load::{LoadError, Measurement, Settings};
@@ -20,7 +21,7 @@ use crate::rng::Rng;
 use openbell_client::{Connection, Heard as Packet, Login, send};
 
 const DAY: &str = "20270104";
-const STOCKS: [&str; 4] = ["LOADA", "LOADB", "LOADC", "LOADD"];
+pub const STOCKS: [&str; 4] = ["LOADA", "LOADB", "LOADC", "LOADD"];
 const DOLLARS: u64 = 1_000_000_000;
 const SHARES: u64 = 100_000_000;
 const MIDDLE_CENTS: i64 = 10_000;
@@ -95,7 +96,7 @@ pub(crate) fn measure(settings: &Settings) -> Result<Measurement, LoadError> {
         .and_then(|orders| u32::try_from(orders).ok())
         .filter(|&orders| orders > 0)
         .ok_or_else(|| LoadError("the rate, clients and seconds give no orders".into()))?;
-    let config = config(settings.clients)?;
+    let config = accounts(settings.clients)?;
     std::fs::create_dir_all(&settings.folder)?;
     let path = settings.folder.join("exchange.json");
     let log = settings.folder.join(format!("{DAY}.log"));
@@ -105,23 +106,38 @@ pub(crate) fn measure(settings: &Settings) -> Result<Measurement, LoadError> {
             _ => {}
         }
     }
+    cluster::clear(&settings.folder)?;
     config
         .write_new(&path)
         .map_err(|error| LoadError(error.to_string()))?;
     let noon = format!("{DAY}T120000");
-    let mut exchange = Exchange::start(
-        &settings.exchange,
-        &path,
-        &settings.folder,
-        (0, 0),
-        Some(&noon),
-    )?;
+    let mut machines = if settings.three_machines {
+        cluster::start(&settings.exchange, &path, &settings.folder, &noon)?
+    } else {
+        vec![Exchange::start(
+            &settings.exchange,
+            &path,
+            &settings.folder,
+            (0, 0),
+            Some(&noon),
+            &[],
+        )?]
+    };
 
     let progress = Progress {
         clients_answered: AtomicU32::new(0),
         clients: settings.clients,
         give_up: AtomicBool::new(false),
     };
+    let leader = cluster::leader(&machines, &config.feed)?;
+    let mut exchange = machines.swap_remove(leader);
+    if settings.three_machines {
+        let folder = exchange.log.with_file_name("");
+        exchange.day = DAY
+            .parse()
+            .map_err(|_| LoadError("the day is not a number".into()))?;
+        exchange.log = folder.join(format!("{DAY}.log"));
+    }
     let mut connections = Vec::new();
     for account in &config.accounts {
         let login = Login {
@@ -172,6 +188,7 @@ pub(crate) fn measure(settings: &Settings) -> Result<Measurement, LoadError> {
         Ok(())
     })?;
     exchange.stop();
+    drop(machines);
     Ok(summary(
         &exchange, clients, lateness, feed, per_client, start,
     ))
@@ -223,7 +240,7 @@ fn panicked() -> LoadError {
     LoadError("a client thread failed".into())
 }
 
-fn config(clients: u32) -> Result<ExchangeConfig, LoadError> {
+pub fn accounts(clients: u32) -> Result<ExchangeConfig, LoadError> {
     let mut accounts = Vec::new();
     for id in 1..=clients {
         accounts.push(Account {
@@ -269,7 +286,7 @@ fn send_orders(line: &Line, timetable: Timetable) -> Result<Vec<Duration>, LoadE
     Ok(late)
 }
 
-fn order(rng: &mut Rng, stocks: &[Symbol], request: u32) -> Inbound {
+pub fn order(rng: &mut Rng, stocks: &[Symbol], request: u32) -> Inbound {
     let any = usize::try_from(rng.next_u64() % stocks.len() as u64).unwrap_or(0);
     let side = if rng.one_in(2) { Side::Buy } else { Side::Sell };
     let cents = MIDDLE_CENTS + rng.between(-AROUND_CENTS, AROUND_CENTS);

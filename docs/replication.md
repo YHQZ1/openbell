@@ -27,6 +27,23 @@ The core takes orders only while few batches are unsaved, so orders that arrive 
 
 Applying is done in small steps, so that a machine catching up still answers heartbeats.
 
+### Letting a follower catch up
+
+A follower saves one batch with one sync, and the leader makes at most one batch per sync of its own. A follower that has fallen behind therefore never gains on a busy leader: in the [kill test](testing.md#killing-leaders-under-load), a machine started again at 2,000 orders a second was still behind after 30 seconds.
+
+So a leader rests for a follower that is **more than 16 batches behind**: after each of its own saves it proposes nothing for as long as that save took. It then makes about half as many batches, each holding more orders, and the follower gains. It stops resting when the follower is **within 3 batches**.
+
+| Choice | Why |
+|---|---|
+| Start at 16 | A follower may have 8 batches on their way to it, so a healthy one stays below 16. Starting at 3 could not be told apart from 16 in three passes at 100,000 and 125,000 orders a second, so the margin is caution, not a measured gain |
+| Stop at 3, not at 16 | Once the rest stops the two save at the same rate, so the gap stays as it is. With one level, the returned machine stayed about 16 batches behind for good |
+| Only a follower heard from within 600 ms | A dead machine must not slow the exchange |
+| The time of one save, not of the busy stretch | A disk under load is never idle for long. Timing the whole busy stretch made clients wait about half a second whenever a follower was killed |
+
+The cost is throughput while a machine catches up, for about as long as it takes. A machine that was away for long holds the exchange at the slower pace for longer.
+
+Writing several batches with one sync would have let the follower catch up without slowing the leader. It was not done, because [recovery](log-format.md#recovery) relies on a batch being written only after the one before it is on disk.
+
 ## Starting
 
 1. Read the ballot. Missing or damaged means **unsure**.
@@ -122,5 +139,5 @@ An entry's bytes are empty (a new leader's first message), `1` and a day as u32 
 
 ## What it does not do
 
-- Catching up is one batch per disk sync on the follower. A machine days behind takes as long as the days had batches.
+- Catching up is one batch per disk sync on the follower. A machine days behind takes as long as the days had batches, and the leader [rests for it](#letting-a-follower-catch-up) all that time.
 - The client streams and every recent batch not yet applied or sent are in memory.

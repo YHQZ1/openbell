@@ -27,6 +27,7 @@ impl Exchange {
         logs: &Path,
         ports: (u16, u16),
         now: Option<&str>,
+        more: &[String],
     ) -> Result<Self, LoadError> {
         let mut process = Command::new(program)
             .arg("--config")
@@ -37,6 +38,7 @@ impl Exchange {
             .args(["--feed-port", &ports.1.to_string()])
             .args(["--door-port", "0"])
             .args(now.into_iter().flat_map(|now| ["--now", now]))
+            .args(more)
             .stdout(Stdio::piped())
             .spawn()
             .map_err(|error| LoadError(format!("cannot start {}: {error}", program.display())))?;

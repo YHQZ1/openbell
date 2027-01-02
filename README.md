@@ -31,7 +31,7 @@ Three promises, each of which has to be proven by a test before it is claimed he
 | [Pages for people](docs/pages.md): front page, buying and selling, portfolio, bot key | Working in Chrome |
 | New trading day at midnight, keeping people's money and shares | Works |
 | [Raft rules](docs/raft.md): who leads and what is committed on three machines, with a simulator that kills, cuts off and damages them | Working |
-| [Three copies of the exchange](docs/replication.md): if the leader is killed, another takes over and no confirmed order is lost | Working between three programs on one computer. The bots, the web service and the market data service move to the new leader by themselves. Try it with `./scripts/market.sh --machines` and kill the leader |
+| [Three copies of the exchange](docs/replication.md): if the leader is killed, another takes over and no confirmed order is lost | Working between three programs on one computer. In [1,000 kills at 100,000 orders a second](docs/benchmarks.md#killing-leaders-under-load) nothing was lost or repeated, and trading resumed in 0.5 seconds (median) and 1.5 at most. A leader that freezes instead takes about 3 seconds to replace. The bots, the web service and the market data service move to the new leader by themselves. Try it with `./scripts/market.sh --machines` and kill the leader |
 
 Output from the first part of a real 2019 trading day:
 

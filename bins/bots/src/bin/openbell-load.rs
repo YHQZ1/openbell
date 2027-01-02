@@ -5,7 +5,7 @@ use std::time::Duration;
 use openbell_bots::load::{Measurement, Settings, measure};
 
 const USAGE: &str = "usage: openbell-load [--rates N,N] [--clients N,N] [--seconds N]
-                     [--exchange PROGRAM] [--folder DIR]";
+                     [--machines 1|3] [--exchange PROGRAM] [--folder DIR]";
 const USUAL_RATES: [u64; 3] = [1_000, 10_000, 50_000];
 const USUAL_CLIENTS: [u32; 2] = [2, 8];
 const USUAL_SECONDS: u64 = 10;
@@ -15,6 +15,7 @@ struct Arguments {
     rates: Vec<u64>,
     clients: Vec<u32>,
     seconds: u64,
+    three_machines: bool,
     exchange: PathBuf,
     folder: PathBuf,
 }
@@ -28,6 +29,7 @@ fn parse_arguments(mut words: impl Iterator<Item = String>) -> Option<Arguments>
         rates: USUAL_RATES.to_vec(),
         clients: USUAL_CLIENTS.to_vec(),
         seconds: USUAL_SECONDS,
+        three_machines: false,
         exchange: std::env::current_exe()
             .ok()?
             .with_file_name("openbell-exchange"),
@@ -39,6 +41,13 @@ fn parse_arguments(mut words: impl Iterator<Item = String>) -> Option<Arguments>
             "--rates" => arguments.rates = list(&value)?,
             "--clients" => arguments.clients = list(&value)?,
             "--seconds" => arguments.seconds = value.parse().ok()?,
+            "--machines" => {
+                arguments.three_machines = match value.as_str() {
+                    "1" => false,
+                    "3" => true,
+                    _ => return None,
+                }
+            }
             "--exchange" => arguments.exchange = value.into(),
             "--folder" => arguments.folder = value.into(),
             _ => return None,
@@ -93,6 +102,7 @@ fn main() -> ExitCode {
                 rate,
                 clients,
                 seconds: arguments.seconds,
+                three_machines: arguments.three_machines,
             };
             match measure(&settings) {
                 Ok(measured) => {

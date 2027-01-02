@@ -1,5 +1,6 @@
 mod files;
 mod net;
+mod pace;
 #[cfg(test)]
 mod tests;
 
@@ -30,6 +31,7 @@ use crate::today::Current;
 
 use files::{Batch, Done, Files, Job, Start};
 use net::{Deliver, Peers};
+use pace::Pace;
 
 const TICK: Duration = Duration::from_millis(5);
 const EVENTS_AT_ONCE: usize = 64;
@@ -192,7 +194,7 @@ struct Driver {
     generation: u64,
     loading: bool,
     held: [VecDeque<Message>; 3],
-    unsaved: VecDeque<u64>,
+    pace: Pace,
     waiting: Vec<Vec<u8>>,
 
     leading: bool,
@@ -247,7 +249,7 @@ impl Driver {
             generation: 0,
             loading: false,
             held: Default::default(),
-            unsaved: VecDeque::new(),
+            pace: Pace::new(Instant::now()),
             waiting: Vec::new(),
             leading: false,
             open: false,
@@ -366,9 +368,7 @@ impl Driver {
             }
             Event::Peer(_, Frame::Hello(_)) | Event::Wake => {}
             Event::Disk(Done::Saved(ticket)) => {
-                while self.unsaved.front().is_some_and(|&first| first <= ticket) {
-                    self.unsaved.pop_front();
-                }
+                self.pace.saved(ticket, Instant::now());
                 self.raft.saved(now, ticket, &mut actions);
             }
             Event::Disk(Done::Loaded {
@@ -472,7 +472,7 @@ impl Driver {
                         entries,
                     });
                     self.last = saved.last();
-                    self.unsaved.push_back(ticket);
+                    self.pace.asked(ticket, Instant::now());
                     self.keep(Arc::clone(&saved));
                     self.ask(Job::Save {
                         batch: saved,
@@ -715,7 +715,7 @@ impl Driver {
             gateway.open();
             (self.notices)(&format!("leading, term {}", self.raft.term()));
         }
-        if self.unsaved.len() >= MOST_UNSAVED {
+        if self.pace.unsaved() >= MOST_UNSAVED {
             return Ok(());
         }
         if due {
@@ -734,7 +734,12 @@ impl Driver {
                     .collect();
                 self.propose(gateway, peers)?;
             }
-        } else if self.open && self.last - self.applied < MOST_UNCOMMITTED {
+        } else if self.open
+            && self.last - self.applied < MOST_UNCOMMITTED
+            && !self.pace.rests(Instant::now(), |batches| {
+                self.raft.a_follower_is_behind_by(batches)
+            })
+        {
             let day = self.book.today.day;
             self.waiting = commands
                 .try_iter()

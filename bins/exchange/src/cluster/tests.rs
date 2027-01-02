@@ -90,6 +90,8 @@ struct Rig {
     batches_are_saved: bool,
     follower_answers: bool,
     asked: Vec<Job>,
+    asked_c: u64,
+    saves_told: usize,
     sent: Vec<Frame>,
 }
 
@@ -136,6 +138,8 @@ impl Rig {
             batches_are_saved: true,
             follower_answers: true,
             asked: Vec::new(),
+            asked_c: 0,
+            saves_told: 0,
             sent: Vec::new(),
         }
     }
@@ -162,7 +166,15 @@ impl Rig {
             }
             self.sent.push(frame);
         }
-        while self.to_c.try_recv().is_ok() {}
+        while let Ok(frame) = self.to_c.try_recv() {
+            if let Frame::Raft {
+                message: Message::Append(append),
+                ..
+            } = Frame::decode(&frame[4..]).unwrap()
+            {
+                self.asked_c = append.round;
+            }
+        }
         Ok(())
     }
 
@@ -221,6 +233,70 @@ impl Rig {
             assert!(started.elapsed() < AT_MOST, "never: {what}");
             self.turn().unwrap();
         }
+    }
+
+    fn c_is_heard(&self, through: u64) {
+        let frame = Frame::Raft {
+            message: Message::Appended(Appended {
+                term: self.driver.raft.term(),
+                round: self.asked_c,
+                accepted: true,
+                through,
+                sure: true,
+                nonce: 1,
+            }),
+            day: self.driver.book.today.day.number(),
+            entries: Vec::new(),
+        };
+        self.deliver(Event::Peer(Id::C, frame));
+    }
+
+    fn save_after(&mut self, time: Duration) {
+        self.until("a batch is waiting to be saved", |rig| {
+            rig.saved_batches().len() > rig.saves_told
+        });
+        self.for_a_while(time);
+        let next = self
+            .asked
+            .iter()
+            .filter_map(|job| match job {
+                Job::Save { ticket, .. } => Some(*ticket),
+                _ => None,
+            })
+            .nth(self.saves_told)
+            .unwrap();
+        self.saves_told += 1;
+        self.deliver(Event::Disk(Done::Saved(next)));
+        self.turn().unwrap();
+    }
+
+    fn busy_disk_while_c_holds_nothing(batches: u32, each: Duration) -> (Self, u32) {
+        let mut rig = Self::leader();
+        let held_by_c = rig.driver.last;
+        rig.saves_told = rig.saved_batches().len();
+        rig.batches_are_saved = false;
+        for request in 1..=batches {
+            rig.c_is_heard(held_by_c);
+            rig.order(request);
+            let before = rig.saves_told + usize::from(request > 1);
+            rig.until("the order is proposed", |rig| {
+                rig.saved_batches().len() > before
+            });
+            if request > 1 {
+                rig.save_after(each);
+            }
+        }
+        rig.c_is_heard(held_by_c);
+        rig.save_after(each);
+        (rig, batches + 1)
+    }
+
+    fn wait_for_the_next_batch(&mut self, request: u32) -> Duration {
+        let proposed = self.saved_batches().len();
+        let started = Instant::now();
+        self.order(request);
+        self.until("one more batch", |rig| rig.saved_batches().len() > proposed);
+        started.elapsed()
     }
 
     fn for_a_while(&mut self, time: Duration) {
@@ -303,6 +379,55 @@ fn an_order_is_answered_only_once_two_machines_have_saved_it() {
 
     rig.follower_answers = true;
     rig.until("the reply", |rig| rig.replies() == 1);
+}
+
+#[test]
+fn a_follower_far_behind_makes_the_leader_rest_for_as_long_as_one_save_took() {
+    let each = Duration::from_millis(60);
+    let (mut rig, request) = Rig::busy_disk_while_c_holds_nothing(17, each);
+
+    let waited = rig.wait_for_the_next_batch(request);
+
+    assert!(waited >= each / 2, "{waited:?}");
+    assert!(waited < each * 5, "{waited:?}");
+}
+
+#[test]
+fn a_follower_a_few_batches_behind_does_not_slow_the_leader() {
+    let each = Duration::from_millis(60);
+    let (mut rig, request) = Rig::busy_disk_while_c_holds_nothing(8, each);
+
+    let waited = rig.wait_for_the_next_batch(request);
+
+    assert!(waited < each / 2, "{waited:?}");
+}
+
+#[test]
+fn the_leader_keeps_resting_until_the_follower_is_nearly_level() {
+    let each = Duration::from_millis(60);
+    for (short_by, rests) in [(8, true), (0, false)] {
+        let (mut rig, request) = Rig::busy_disk_while_c_holds_nothing(17, each);
+        rig.for_a_while(Duration::from_millis(5));
+        let batches = rig.saved_batches();
+        rig.c_is_heard(batches[batches.len() - 1 - short_by].last());
+
+        let waited = rig.wait_for_the_next_batch(request);
+
+        assert_eq!(waited >= each / 2, rests, "{short_by} short: {waited:?}");
+    }
+}
+
+#[test]
+fn a_follower_that_has_gone_silent_does_not_slow_the_leader() {
+    let each = Duration::from_millis(60);
+    let (mut rig, request) = Rig::busy_disk_while_c_holds_nothing(17, each);
+    rig.for_a_while(Duration::from_millis(700));
+    rig.order(request);
+    rig.save_after(each);
+
+    let waited = rig.wait_for_the_next_batch(request + 1);
+
+    assert!(waited < each / 2, "{waited:?}");
 }
 
 #[test]

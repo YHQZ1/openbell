@@ -235,3 +235,28 @@ fn a_reply_from_an_old_term_is_not_counted() {
     cluster.deliver(C, B, late);
     assert_eq!(cluster.on(B).committed, 2);
 }
+
+#[test]
+fn a_leader_knows_how_many_batches_each_follower_lacks() {
+    for behind in [B, C] {
+        let mut cluster = Cluster::led_by_a();
+        cluster.cut_off(behind);
+        for _ in 0..3 {
+            cluster.propose(A, 5);
+            cluster.settle();
+        }
+        assert!(cluster.on(A).raft.a_follower_is_behind_by(2), "{behind:?}");
+        assert!(!cluster.on(A).raft.a_follower_is_behind_by(3), "{behind:?}");
+        assert!(!cluster.on(B).raft.a_follower_is_behind_by(0));
+
+        cluster.tick_after(A, 599);
+        assert!(cluster.on(A).raft.a_follower_is_behind_by(2), "{behind:?}");
+        cluster.settle();
+        cluster.tick_after(A, 1);
+        assert!(!cluster.on(A).raft.a_follower_is_behind_by(0), "{behind:?}");
+
+        cluster.heal();
+        cluster.heartbeats(A, 2);
+        assert!(!cluster.on(A).raft.a_follower_is_behind_by(0), "{behind:?}");
+    }
+}

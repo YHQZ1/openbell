@@ -94,6 +94,7 @@ fn a_short_load_run_answers_every_order_and_passes_its_checks() {
         rate: 400,
         clients: 3,
         seconds: 2,
+        three_machines: false,
     })
     .unwrap();
     assert_eq!(measured.checked, Ok(()));
@@ -125,4 +126,21 @@ fn a_load_run_leaves_other_files_in_its_folder_alone() {
     assert!(status.success());
     assert_eq!(std::fs::read_to_string(&kept).unwrap(), "mine");
     assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 1);
+}
+
+#[test]
+fn a_short_load_run_on_three_machines_passes_its_checks() {
+    let folder = tempfile::tempdir().unwrap();
+    let measured = measure(&Settings {
+        exchange: exchange_program().to_path_buf(),
+        folder: folder.path().to_path_buf(),
+        rate: 400,
+        clients: 2,
+        seconds: 2,
+        three_machines: true,
+    })
+    .unwrap();
+    assert_eq!(measured.checked, Ok(()));
+    assert_eq!((measured.sent, measured.answered), (800, 800));
+    assert_eq!(measured.rejected, 0);
 }

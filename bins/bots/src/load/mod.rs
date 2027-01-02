@@ -1,4 +1,5 @@
 mod check;
+mod cluster;
 mod drive;
 mod exchange;
 mod timing;
@@ -8,6 +9,7 @@ use std::io;
 use std::path::PathBuf;
 
 pub use check::{Heard, check};
+pub use drive::{STOCKS, accounts, order};
 pub use exchange::Exchange;
 pub use timing::{Answers, Percentiles, Timetable, due_after};
 
@@ -34,6 +36,7 @@ pub struct Settings {
     pub rate: u64,
     pub clients: u32,
     pub seconds: u64,
+    pub three_machines: bool,
 }
 
 #[derive(Debug)]

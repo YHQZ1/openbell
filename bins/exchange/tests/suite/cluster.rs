@@ -7,7 +7,7 @@ use std::process::{Command as Process, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU16, Ordering};
 use std::thread;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 use openbell_engine::{Account, Command, RULES_VERSION};
 use openbell_exchange::{Cluster, Config, Error, Options, Server, clock_from};
@@ -22,7 +22,6 @@ use crate::common::{
     decode_replies, encode, enter, is_closed, read_packet, symbol,
 };
 
-use crate::crash::{Random, setting};
 use crate::failures::Switch;
 
 const NOON: &str = "20270104T120000";
@@ -34,6 +33,7 @@ pub(crate) struct Machines {
     pub(crate) homes: [Home; 3],
     addresses: String,
     pub(crate) now: String,
+    pub(crate) printing_fingerprints: bool,
 }
 
 fn own_addresses() -> String {
@@ -54,6 +54,7 @@ impl Machines {
             homes: [Home::new(), Home::new(), Home::new()],
             addresses: own_addresses(),
             now: NOON.to_owned(),
+            printing_fingerprints: true,
         }
     }
 
@@ -73,7 +74,7 @@ impl Machines {
         process
             .args(arguments)
             .args(["--machine", NAMES[index], "--machines", &self.addresses])
-            .arg("--fingerprints");
+            .args(self.printing_fingerprints.then_some("--fingerprints"));
         process
     }
 
@@ -689,89 +690,6 @@ fn a_folder_from_one_machine_copied_to_three_carries_on() {
     let (_, client) = machines.leader();
     orders.trade(&client, 10);
     machines.agree(&[0, 1, 2]);
-}
-
-const KILLS: u64 = 4;
-const KILLS_PER_CLUSTER: u64 = 20;
-const SLOWEST_ALLOWED: Duration = Duration::from_secs(2);
-
-fn resume(machines: &Machines, among: &[usize], orders: &mut Orders) -> Client {
-    let started = Instant::now();
-    orders.asked += 1;
-    while started.elapsed() < PATIENCE {
-        for &index in among {
-            let from = orders.heard.len() as u64 + 1;
-            let Some(client) = try_login(machines.machine(index).orders, USERS[0], from) else {
-                continue;
-            };
-            let missing = orders.accepted().into_iter().max().unwrap_or(0) + 1;
-            for request in missing..=orders.asked {
-                client.send(&order(request));
-            }
-            if orders.hear_until(&client, orders.asked) {
-                return client;
-            }
-        }
-        thread::sleep(Duration::from_millis(2));
-    }
-    panic!("trading did not resume");
-}
-
-#[test]
-fn leaders_killed_again_and_again_lose_nothing_and_are_replaced_quickly() {
-    let kills = setting("OPENBELL_CLUSTER_KILLS").unwrap_or(KILLS);
-    let seed = setting("OPENBELL_CRASH_SEED").unwrap_or_else(|| {
-        let since = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
-        since.as_nanos() as u64 | 1
-    });
-    println!("OPENBELL_CRASH_SEED={seed}");
-    let mut random = Random(seed);
-    let mut takeovers = Vec::new();
-
-    while (takeovers.len() as u64) < kills {
-        let mut machines = Machines::started();
-        let mut orders = Orders::default();
-        orders.trade(&machines.leader().1, 1);
-        for _ in 0..KILLS_PER_CLUSTER.min(kills - takeovers.len() as u64) {
-            let (leader, client) = orders.move_to(&machines, &[0, 1, 2]);
-            let missing = orders.accepted().into_iter().max().unwrap_or(0) + 1;
-            for request in missing..=orders.asked {
-                client.send(&order(request));
-            }
-            assert!(orders.hear_until(&client, orders.asked));
-            for _ in 0..random.below(20) {
-                let batch = 1 + random.below(8) as u32;
-                orders.send_without_waiting(&client, batch);
-                thread::sleep(Duration::from_micros(random.below(3_000)));
-            }
-
-            machines.kill(leader);
-            let killed = Instant::now();
-            while let Ok(message) = Orders::take(&client) {
-                orders.heard.extend(message);
-            }
-            let others = machines.followers(leader);
-            let connected = resume(&machines, &others, &mut orders);
-            takeovers.push(killed.elapsed());
-            drop(connected);
-
-            orders.finish(&machines, &others);
-            machines.start(leader);
-            machines.agree(&[0, 1, 2]);
-        }
-    }
-
-    takeovers.sort_unstable();
-    let at = |hundredths: usize| takeovers[(takeovers.len() * hundredths).div_ceil(100) - 1];
-    println!(
-        "{} takeovers: fastest {:?}, median {:?}, 99 in 100 under {:?}, slowest {:?}",
-        takeovers.len(),
-        takeovers[0],
-        at(50),
-        at(99),
-        takeovers[takeovers.len() - 1],
-    );
-    assert!(at(99) < SLOWEST_ALLOWED, "{:?}", at(99));
 }
 
 #[test]

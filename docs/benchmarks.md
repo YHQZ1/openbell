@@ -1,6 +1,6 @@
 # Benchmarks
 
-How fast the [order book](code-guide.md#the-order-book) and the replay path are, [the exchange under load](#the-exchange-under-load), [the live feed to viewers](#the-live-feed-to-viewers), and where the time goes. Measured on 1 January 2027. One change has been made because of these figures: [stocks are kept in a list](#stocks-in-a-list-instead-of-a-tree).
+How fast the [order book](code-guide.md#the-order-book) and the replay path are, [the exchange under load](#the-exchange-under-load), [three machines](#three-machines-under-load) and [killing their leader](#killing-leaders-under-load), [the live feed to viewers](#the-live-feed-to-viewers), and where the time goes. Measured on 1 January 2027, and three machines on 2 January. One change has been made because of these figures: [stocks are kept in a list](#stocks-in-a-list-instead-of-a-tree).
 
 ## Running them
 
@@ -281,6 +281,88 @@ Every order in every run was answered, and none was rejected. After each run the
 | Everything else, including reading the clock and writing | 6% |
 
 **Explanation, fitting the figures but not tested by a change:** a batch holds at most [1,000 messages](code-guide.md#threads-and-queues) and the next cannot start until the disk confirms it. At about [2.6 ms a sync](#appending-to-the-log), that alone allows at most 385,000 a second, before any matching. So the disk wait and the batch limit set the ceiling. A larger limit would be the first experiment. It is not made here.
+
+## Three machines under load
+
+The same load test against [three machines](replication.md), all on one laptop, sending to the leader. An order is confirmed only once two of the three have it on disk.
+
+```bash
+./target/release/openbell-load --machines 3 --rates 1000,50000,100000,125000,150000 --clients 2,8 --seconds 5
+```
+
+The middle of three passes, on mains power, columns as [above](#results). The one-machine rows were measured again on the same day, with the same command and `--machines 1`, taking turns with these.
+
+| Machines | Clients | Orders a second | Answered a second | Median | p99 | p99 lowest to highest | p99.9 | Max | Sent late p99 | Kept up |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | 2 | 1,000 | 999 | 5.5 | 9.5 | 8.3 to 10.0 | 13.5 | 13.9 | 0.97 | 3 of 3 |
+| 1 | 2 | 100,000 | 99,967 | 2.4 | 8.7 | 8.6 to 8.8 | 15.1 | 20.1 | 0.03 | 3 of 3 |
+| 1 | 2 | 150,000 | 149,935 | 2.5 | 9.0 | 8.6 to 9.5 | 14.2 | 17.2 | 0.03 | 3 of 3 |
+| 1 | 8 | 1,000 | 998 | 6.5 | 11.8 | 11.2 to 11.9 | 15.6 | 19.5 | 3.9 | 3 of 3 |
+| 1 | 8 | 100,000 | 99,954 | 2.4 | 8.8 | 8.3 to 9.3 | 13.6 | 20.3 | 0.06 | 3 of 3 |
+| 1 | 8 | 150,000 | 149,944 | 2.6 | 9.5 | 9.0 to 9.6 | 12.2 | 17.1 | 0.07 | 3 of 3 |
+| 3 | 2 | 1,000 | 996 | 20.9 | 39.0 | 30.2 to 53.4 | 41.9 | 43.9 | 0.98 | 3 of 3 |
+| 3 | 2 | 50,000 | 49,783 | 20.8 | 38.8 | 27.8 to 42.9 | 42.0 | 45.3 | 0.02 | 3 of 3 |
+| 3 | 2 | 100,000 | 99,549 | 18.9 | 33.0 | 28.5 to 40.1 | 36.3 | 37.6 | 0.02 | 3 of 3 |
+| 3 | 2 | 125,000 | 124,381 | 30.2 | 64.5 | 49.8 to 66.7 | 69.3 | 72.5 | 0.02 | 3 of 3 |
+| 3 | 2 | 150,000 | 126,249 | 397 | 1,026 | 959 to 1,111 | 1,045 | 1,049 | 230 | 0 of 3 |
+| 3 | 8 | 1,000 | 995 | 23.1 | 33.2 | 32.6 to 35.4 | 35.3 | 36.3 | 3.9 | 3 of 3 |
+| 3 | 8 | 50,000 | 49,835 | 18.5 | 32.1 | 27.3 to 32.9 | 38.0 | 40.5 | 0.08 | 3 of 3 |
+| 3 | 8 | 100,000 | 99,776 | 19.7 | 32.6 | 28.7 to 35.6 | 35.7 | 38.9 | 0.07 | 3 of 3 |
+| 3 | 8 | 125,000 | 124,257 | 55.6 | 85.6 | 81.9 to 118 | 93.2 | 100 | 0.06 | 2 of 3 |
+| 3 | 8 | 150,000 | 128,352 | 356 | 963 | 818 to 977 | 1,001 | 1,011 | 0.09 | 0 of 3 |
+
+Every order was answered and every check passed.
+
+- **Three machines confirm about 125,000 orders a second** here and no more than about 128,000. With 8 clients 125,000 was kept up in 2 passes of 3.
+- **The exchange is the limit, not the load test**, which sends 150,000 a second to one machine without falling behind.
+- **A confirmation takes about 20 ms, against 2.4 ms** on one machine. The three copies share one disk and one set of cores, so their syncs wait for each other. Separate computers would not share them, and would add a network.
+
+## Killing leaders under load
+
+The [kill test](testing.md#killing-leaders-under-load) at **100,000 orders a second from 4 clients**, about 80% of what three machines confirm here, which leaves room for a machine to catch up. One laptop, an Apple M-series with 8 cores, on mains power.
+
+1,000 leader kills and 332 follower kills, in four parts of 250 leader kills with seeds 20270103 to 20270106, over one hour. To run one part:
+
+```bash
+OPENBELL_CLUSTER_KILLS=250 OPENBELL_CLUSTER_RATE=100000 OPENBELL_CRASH_SEED=20270103 cargo test --release -p openbell-exchange --test suite leaders_killed -- --nocapture > part1.log
+```
+
+The [testing page](testing.md#killing-leaders-under-load) says what is checked, what the times mean and how to join parts.
+
+**Nothing was lost or doubled.** 265,285,679 orders went through 168 fresh clusters. Every check after every round passed, and each cluster's three logs replayed to one fingerprint.
+
+| Milliseconds | Fastest | Median | 99 in 100 under | Slowest |
+|---|---|---|---|---|
+| **Takeover**, 1,000 | 350 | 505 | 992 | 1,496 |
+| Of that, until every client was logged in again | 314 | 422 | 834 | 1,209 |
+| Killed leader catching up, 1,000 | 122 | 240 | 653 | 4,903 |
+| Killed follower catching up, 332 | 802 | 1,173 | 1,744 | 1,839 |
+| Longest wait between replies, a follower dead, 332 | 9.5 | 17.6 | 42 | 55 |
+| Longest wait between replies, all three alive, 332 | 9.2 | 12.0 | 19 | 19 |
+
+- **No takeover reached 2 seconds.** 10 of the 1,000 took over 1 second.
+- **Most of a takeover is the election.** A follower waits 300 to 600 ms of silence before it [stands](raft.md).
+- **A dead follower costs almost nothing.** It is away for at least a second in these rounds, so it has more to catch up than a killed leader.
+- A catch-up time runs from starting the program to its log reaching the length the leader's had 20 ms earlier. The test now compares with the other follower instead.
+- One catch-up took 4.9 seconds. What it waited for was not found.
+
+**The 10 takeovers over a second**, from the clients' own times and the machines' notices:
+
+| How many | Every client logged in to the new leader | Then, until trading resumed |
+|---|---|---|
+| 6 | 0.85 to 1.21 s after the kill | 41 to 505 ms more |
+| 4 | 0.51 to 0.58 s after the kill | 481 to 625 ms more |
+
+- **A late login followed a late leader.** In each of the 10 the new leader printed that it was leading just before the clients were in.
+- **In the 6 late ones the term had risen by more than one for the kill.** A term is Raft's count of elections, so a first election probably chose nobody and a second wait followed. The machines print nothing about a failed election, so this is read from the numbers. One of the other 4 also shows a higher term, which this reading does not explain.
+- **The second part is the backlog.** A takeover is only counted once an order sent after the kill is accepted, and the orders without an answer go first. That took 55 ms in the median takeover. Why it took about half a second in some was not found.
+
+### What these figures do not show
+
+- **One computer and one disk.** No network delay or loss between the machines, and no second drive.
+- **No power failure**, and no machine frozen or cut off under this load.
+- The Mac was not otherwise idle: a system Bluetooth process held about one core at the start, and another copy of the exchange sat idle.
+- New orders only, as [above](#how-to-read-them), and a fresh day for each cluster of at most 8 rounds. A day of hours of load has [more to replay and hold](#how-to-read-them).
 
 ## The bots over 30 minutes
 
