@@ -154,6 +154,7 @@ pub struct Server {
     pub orders: SocketAddr,
     pub feed: SocketAddr,
     pub door: Option<SocketAddr>,
+    pub status: Option<SocketAddr>,
     pub session: String,
     pub messages: u64,
     pub fingerprint: u64,
@@ -181,6 +182,12 @@ impl Server {
         let feed = feed_listener.local_addr().map_err(Error::Network)?;
         let door = door_listener
             .as_ref()
+            .map(TcpListener::local_addr)
+            .transpose()
+            .map_err(Error::Network)?;
+        let status = cluster
+            .as_ref()
+            .and_then(|cluster| cluster.status.as_ref())
             .map(TcpListener::local_addr)
             .transpose()
             .map_err(Error::Network)?;
@@ -234,6 +241,7 @@ impl Server {
             orders,
             feed,
             door,
+            status,
             session,
             messages,
             fingerprint,

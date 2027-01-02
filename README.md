@@ -2,9 +2,9 @@
 
 **A Nasdaq-style stock exchange core, built from scratch in Rust.**
 
-Openbell is being built to take in orders, match buyers with sellers, publish every change, and keep running when machines fail. It uses the message formats Nasdaq publishes, so it can be tested against real market data.
+Openbell takes in orders, matches buyers with sellers, publishes every change, and keeps running when a machine fails. It uses the message formats Nasdaq publishes, so it can be tested against real market data.
 
-> **Status: stage 2 of 5.** Openbell runs its own exchange on one machine: bots send it orders, it matches them, and a trading terminal in the browser shows the market live. It can also read Nasdaq's ITCH 5.0 market data and play a recorded day back. People can log in and trade with play money.
+> **Status: stage 3 of 5 is finished.** Openbell runs its own exchange, as one program or as three copies that survive losing any one: bots send it orders, it matches them, and a trading terminal in the browser shows the market live. So far the three copies have only run on one computer. It can also read Nasdaq's ITCH 5.0 market data and play a recorded day back. People can log in and trade with play money.
 
 [What works](#what-works-today) · [Quick start](#quick-start) · [Design](#design) · [Roadmap](#roadmap) · [Repository](#repository) · [Testing](#testing) · [Background](#background)
 
@@ -25,10 +25,10 @@ Three promises, each of which has to be proven by a test before it is claimed he
 | Order book for one stock: add, execute, cancel, delete, replace, best prices and depth | Working |
 | Trading terminal in the browser: order book, price chart, depth heatmap and recent trades | Working, on our own exchange, a recorded file or simulated data |
 | Market data service: sends the terminal our exchange's live feed, or plays a recorded file with pause, restart and 1x, 10x or 100x speed | Working |
-| Exchange: takes orders over OUCH, saves each one before acting on it, matches them, moves cash and shares, and publishes an ITCH feed. After being killed it restarts from its log with the same state | Working on one machine |
+| Exchange: takes orders over OUCH, saves each one before acting on it, matches them, moves cash and shares, and publishes an ITCH feed. After being killed it restarts from its log with the same state | Working |
 | Trading bots: market makers and takers that log in over OUCH and trade five invented stocks with each other | Working, on that exchange |
 | Web service: GitHub login, buying and selling, portfolios and keys for people's own bots | Working. Tests use the real exchange and a pretend GitHub |
-| [Pages for people](docs/pages.md): front page, buying and selling, portfolio, bot key | Working in Chrome |
+| [Pages for people](docs/pages.md): front page, buying and selling, portfolio, bot key, and which of the three machines leads | Working in Chrome |
 | New trading day at midnight, keeping people's money and shares | Works |
 | [Raft rules](docs/raft.md): who leads and what is committed on three machines, with a simulator that kills, cuts off and damages them | Working |
 | [Three copies of the exchange](docs/replication.md): if the leader is killed, another takes over and no confirmed order is lost | Working between three programs on one computer. In [1,000 kills at 100,000 orders a second](docs/benchmarks.md#killing-leaders-under-load) nothing was lost or repeated, and trading resumed in 0.5 seconds (median) and 1.5 at most. A leader that freezes instead takes about 3 seconds to replace. The bots, the web service and the market data service move to the new leader by themselves. Try it with `./scripts/market.sh --machines` and kill the leader |
@@ -150,9 +150,9 @@ More detail: [architecture](docs/architecture.md).
 
 | Stage | Result | Done when |
 |---|---|---|
-| **1. Replay** | A real Nasdaq day in a live terminal | The book rebuilds with no errors |
-| **2. Exchange** (now) | Bots trade with each other | Replaying the log gives an identical state |
-| **3. Unkillable** | The leader can die under full load | Thousands of simulated crashes lose nothing |
+| **1. Replay** (done) | A real Nasdaq day in a live terminal | The book rebuilds with no errors |
+| **2. Exchange** (done) | Bots trade with each other | Replaying the log gives an identical state |
+| **3. Unkillable** (done) | The leader can die under full load | Thousands of simulated crashes lose nothing |
 | **4. Fast and big** | Published latency figures | Anyone can rerun the benchmark |
 | **5. Full venue** | Auctions, surveillance, ledger | The ledger balances after every chaos run |
 
@@ -182,9 +182,10 @@ Folders are added when they have working code in them.
 | Document | What it covers |
 |---|---|
 | [Architecture](docs/architecture.md) | How the whole exchange fits together |
-| [Stage 1](docs/stage-1-replay.md) | What is being built now |
-| [Stage 2](docs/stage-2-exchange.md) | Design of the exchange, being built |
-| [Stage 2, people](docs/stage-2-people.md) | Design for login and trading for people, being built |
+| [Stage 1](docs/stage-1-replay.md) | Replaying a recorded Nasdaq day |
+| [Stage 2](docs/stage-2-exchange.md) | Design of the exchange |
+| [Stage 2, people](docs/stage-2-people.md) | Design for login and trading for people |
+| [Stage 3](docs/stage-3-unkillable.md) | Design of the three copies |
 | [Progress](docs/progress.md) | What is done, what is next and what is undecided |
 | [Code guide](docs/code-guide.md) | A walk through the code for people newer to Rust |
 | [Finance](docs/finance.md) | Trading terms in plain words |

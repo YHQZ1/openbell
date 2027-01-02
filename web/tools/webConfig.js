@@ -17,7 +17,8 @@ export function webConfig(own, exchange, addresses = {}) {
     username: exchange[name].username,
     password: exchange[name].password,
   });
-  return { ...own, door: login('door'), feed: login('feed') };
+  const watched = addresses.status === undefined ? {} : { status: addresses.status };
+  return { ...own, ...watched, door: login('door'), feed: login('feed') };
 }
 
 export function warnings(own, pages = PAGES) {
@@ -36,10 +37,10 @@ function read(path) {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const [ownPath, exchangePath, door, feed] = process.argv.slice(2);
+  const [ownPath, exchangePath, door, feed, status] = process.argv.slice(2);
   try {
     const own = read(ownPath);
-    const merged = webConfig(own, read(exchangePath), { door, feed });
+    const merged = webConfig(own, read(exchangePath), { door, feed, status });
     for (const warning of warnings(own)) console.error(`warning: ${warning}`);
     process.stdout.write(`${JSON.stringify(merged, null, 2)}\n`);
   } catch (error) {

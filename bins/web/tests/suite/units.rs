@@ -253,6 +253,26 @@ fn a_config_mistake_is_named_without_showing_a_secret() {
 }
 
 #[test]
+fn the_status_addresses_are_three_different_ones() {
+    let three = "127.0.0.1:7903,127.0.0.1:7923,127.0.0.1:7943";
+    assert_eq!(problem(|c| c["status"] = json!(three)), None);
+    for status in [
+        "",
+        "127.0.0.1:7903",
+        "127.0.0.1:7903,127.0.0.1:7923",
+        "127.0.0.1:7903,127.0.0.1:7923,127.0.0.1:7923",
+        "127.0.0.1:7903,127.0.0.1:7923,127.0.0.1:7943,127.0.0.1:7963",
+        "127.0.0.1:7903,127.0.0.1:7923,somewhere",
+    ] {
+        assert_eq!(
+            problem(|c| c["status"] = json!(status)),
+            Some(ConfigError::Status),
+            "{status:?}"
+        );
+    }
+}
+
+#[test]
 fn the_example_config_is_complete_but_holds_no_real_values() {
     let text = include_str!("../../example.json");
     assert_eq!(

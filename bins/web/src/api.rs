@@ -26,6 +26,7 @@ use crate::feed::{NoPrice, Prices};
 use crate::github::GitHub;
 use crate::json;
 use crate::live::{self, LARGEST_MESSAGE, Page};
+use crate::machines::Watching;
 use crate::portfolio::ClickId;
 use crate::price::{buy_limit, sell_limit};
 use crate::secret;
@@ -52,6 +53,7 @@ pub(crate) struct App {
     desk: Arc<Desk>,
     door: mpsc::Sender<Ask>,
     prices: Prices,
+    watching: Option<Watching>,
     throttle: Mutex<Throttle>,
     starting: Mutex<BTreeMap<String, Starting>>,
 }
@@ -70,6 +72,7 @@ impl App {
             desk,
             door,
             prices: Prices::follow(config.feed),
+            watching: config.status.map(Watching::start),
             throttle: Mutex::default(),
             starting: Mutex::default(),
         }))
@@ -225,6 +228,7 @@ pub(crate) fn router(app: Arc<App>) -> Router {
         .route("/api/cancel", post(cancel))
         .route("/api/key", post(make_key).delete(drop_key))
         .route("/api/live", get(watch))
+        .route("/api/machines", get(machines))
         .layer(DefaultBodyLimit::max(LARGEST_BODY))
         .layer(middleware::from_fn_with_state(Arc::clone(&app), guard))
         .with_state(app)
@@ -630,6 +634,14 @@ async fn drop_key(State(app): State<Arc<App>>, headers: HeaderMap) -> Result<Sta
     db::set_key(&app.pool, person.github_id, None).await?;
     app.check(person.member.account).await;
     Ok(StatusCode::NO_CONTENT)
+}
+
+async fn machines(State(app): State<Arc<App>>) -> Json<Value> {
+    Json(
+        app.watching
+            .as_ref()
+            .map_or_else(|| json!({"watching": false}), Watching::view),
+    )
 }
 
 async fn watch(

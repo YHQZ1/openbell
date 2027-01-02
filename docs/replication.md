@@ -118,7 +118,30 @@ A leader that wakes up may not yet know it has been replaced, and be behind what
 ./scripts/market.sh --machines
 ```
 
-It keeps its files in `target/market-three`, with a folder each for `a`, `b` and `c`, and refuses a folder that holds one machine's log. The client ports are 7900 to 7902 for A, 7920 to 7922 for B and 7940 to 7942 for C, and they reach each other on 7950, 7970 and 7990. It prints each machine's process id, so that the leader can be killed. `OPENBELL_PORT_OFFSET` adds a number to every port.
+It keeps its files in `target/market-three`, with a folder each for `a`, `b` and `c`, and refuses a folder that holds one machine's log. The client ports are 7900 to 7902 for A, 7920 to 7922 for B and 7940 to 7942 for C, their [status ports](#asking-a-machine-how-it-is) are 7903, 7923 and 7943, and they reach each other on 7950, 7970 and 7990. It prints each machine's process id, so that the leader can be killed. `OPENBELL_PORT_OFFSET` adds a number to every port.
+
+## Asking a machine how it is
+
+With `--status-port N` a machine also listens there, on this computer only. Whoever connects gets one line and is then closed. Nothing is read from them and no login is asked. It works on a follower, which closes every client, and the option is only for one of three machines.
+
+```
+openbell 1 B trading 5 1234 1230
+```
+
+| Part | Meaning |
+|---|---|
+| `openbell 1` | What this is, and the version of the line |
+| `B` | Which machine: `A`, `B` or `C` |
+| `trading` | `following`; `leading`, elected but not taking orders yet; or `trading`, the leader that takes orders |
+| `5` | Its term |
+| `1234` | The last message it has saved to its own disk |
+| `1230` | The last message it knows two machines have saved |
+
+The line holds no account, order or password. The parser in `crates/protocol/src/status.rs` accepts a line only if writing it again gives the same bytes.
+
+**It cannot slow the exchange.** After each turn the core thread puts these numbers where another thread can read them, and if that thread is reading at that moment, the core skips the copy rather than wait. The other thread writes without blocking, so someone who connects and reads nothing costs nothing. Answering one question took about 7 µs of processor time, measured on one laptop on 2 January 2027.
+
+Because a separate thread answers, a machine whose core had stopped working would still answer, with numbers that no longer move.
 
 ## Between machines
 

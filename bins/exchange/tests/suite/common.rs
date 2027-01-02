@@ -132,6 +132,7 @@ pub(crate) struct Exchange {
     pub(crate) orders: SocketAddr,
     pub(crate) feed: SocketAddr,
     pub(crate) door: SocketAddr,
+    pub(crate) status: SocketAddr,
     pub(crate) session: String,
     pub(crate) replayed: u64,
     pub(crate) state: String,
@@ -180,6 +181,7 @@ impl Exchange {
             orders: nowhere,
             feed: nowhere,
             door: nowhere,
+            status: nowhere,
             session: String::new(),
             replayed: 0,
             state: String::new(),
@@ -199,6 +201,8 @@ impl Exchange {
                 self.feed = address.parse().unwrap();
             } else if let Some(address) = line.strip_prefix("door on ") {
                 self.door = address.parse().unwrap();
+            } else if let Some(address) = line.strip_prefix("status on ") {
+                self.status = address.parse().unwrap();
             } else if let Some(session) = line.strip_prefix("session ") {
                 session.clone_into(&mut self.session);
                 return self;

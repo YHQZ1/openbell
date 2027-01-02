@@ -31,6 +31,7 @@ crates/protocol/src/
         itch.rs               turns each message into a Rust type, and back
         ouch.rs               orders going in and replies coming out
         soup.rs               login, heartbeats and packet boundaries
+        status.rs             the line a machine answers about itself
 ```
 
 ## frame.rs: cutting the file into messages
@@ -370,6 +371,7 @@ Make the folder first, with `mkdir -p target/exchange`. It prints how many messa
 | `--logs DIR` | The folder of logs, one file for each trading day, such as `20270104.log`. It must exist |
 | `--now YYYYMMDDTHHMMSS[.sss]` | Start the clock at this UTC time instead of the computer's, and let it run. For tests |
 | `--port N`, `--feed-port N`, `--door-port N` | Other ports. 0 picks a free one. The door is opened only if the config has `door` |
+| `--status-port N` | With `--machines`: [answer how this machine is](replication.md#asking-a-machine-how-it-is) there |
 | `--fingerprints` | Print the state's fingerprint after every message, for the tests |
 
 [The bots](#the-bots) send it orders. To start over, delete the folder of logs.
@@ -422,6 +424,7 @@ The exchange refuses to start if the newest log is later than its clock, and nev
 | `cluster/files.rs` | Its disk thread, and what is read at start |
 | `cluster/net.rs` | Its connections to the other two |
 | `cluster/pace.rs` | How long a leader [rests for a follower](replication.md#letting-a-follower-catch-up) |
+| `cluster/status.rs` | The thread that answers the status port |
 | `gateway.rs` | Connections: login, reading orders, writing replies |
 | `server.rs` | Opening the log and starting the threads |
 
@@ -654,6 +657,7 @@ For each number of clients and each rate it starts a fresh exchange on free port
 | `link.rs` | One SoupBinTCP stream, followed from machine to machine | Sockets |
 | `feed.rs` | The books from the public feed, for best prices | Sockets |
 | `api.rs` | The routes, cookies and errors | Both |
+| `machines.rs` | Asking each machine how it is, and working out who leads and the last takeover | Sockets |
 | `github.rs` | The two calls to GitHub | Sockets |
 | `db.rs` | Every query | Database |
 | `live.rs` | One page's WebSocket | Sockets |
@@ -692,8 +696,10 @@ For each number of clients and each rate it starts a fresh exchange on free port
 | `bins/marketdata/tests/live.rs` | The live board and watchers on feed bytes from a real engine, with time given by the test |
 | `bins/marketdata/tests/live_service.rs` | The live service against the real exchange: late and slow viewers, a kill and restart, a lost log, an earlier day, a change of day |
 | `bins/marketdata/tests/measure.rs` | Delay and viewer count, [measured](benchmarks.md#the-live-feed-to-viewers) only when asked for |
+| `crates/protocol/tests/status.rs` | The status line, and everything that is not one |
+| `bins/web/tests/suite/machines.rs` | Who leads and the takeover, with time given by the test, and `/api/machines` |
 | `crates/client/tests/follow.rs` | Reconnecting to pretend exchanges, finding the one that leads, following a later day, and refusing an earlier one or a different history |
-| `bins/web/tests/suite/cluster.rs` | Three real machines with the bots, web service and market data service on them, the leader killed or frozen, also at midnight. Each client is compared with the exchange's streams from message 1 |
+| `bins/web/tests/suite/cluster.rs` | Three real machines with the bots, web service and market data service on them, the leader killed or frozen, also at midnight. Each client is compared with the exchange's streams from message 1. One test watches a killed and a frozen leader through `/api/machines` |
 | `crates/sequencer/tests/log.rs` | The file byte for byte, numbering, times, headers, limits, locking, and saving, removing and reading batches |
 | `crates/sequencer/tests/ballot.rs` | The ballot byte for byte, every cut and flipped bit, and what it refuses to save |
 | `crates/sequencer/tests/upgrade.rs` | Version 1 files built byte by byte, whole, cut and damaged |

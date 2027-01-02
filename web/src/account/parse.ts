@@ -215,3 +215,73 @@ export function parseLive(data: unknown): LiveMessage | undefined {
     }
   });
 }
+
+export type Name = 'A' | 'B' | 'C';
+
+export type Machine =
+  | { readonly name: Name; readonly state: 'silent' }
+  | {
+      readonly name: Name;
+      readonly state: 'leader' | 'follower';
+      readonly term: number;
+      readonly saved: number;
+      readonly confirmed: number;
+      readonly behind: number | undefined;
+    };
+
+export interface Takeover {
+  readonly from: Name;
+  readonly to: Name;
+  readonly tookMs: number;
+  readonly at: number;
+}
+
+export type Machines =
+  | { readonly kind: 'one' }
+  | {
+      readonly kind: 'three';
+      readonly trading: boolean;
+      readonly machines: readonly Machine[];
+      readonly takeover: Takeover | undefined;
+    };
+
+const name = one<Name>(['A', 'B', 'C']);
+
+function machine(value: unknown): Machine {
+  const fields = object(value);
+  const state = one(['leader', 'follower', 'silent'])(fields.state);
+  if (state === 'silent') return { name: name(fields.name), state };
+  return {
+    name: name(fields.name),
+    state,
+    term: count(fields.term),
+    saved: count(fields.saved),
+    confirmed: count(fields.confirmed),
+    behind: optional(fields.behind, count),
+  };
+}
+
+function takeover(value: unknown): Takeover {
+  const fields = object(value);
+  return {
+    from: name(fields.from),
+    to: name(fields.to),
+    tookMs: count(fields.took_ms),
+    at: count(fields.at),
+  };
+}
+
+export function parseMachines(value: unknown): Machines | undefined {
+  return orNothing((): Machines => {
+    const fields = object(value);
+    if (!flag(fields.watching)) return { kind: 'one' };
+    const machines = list(fields.machines, machine);
+    if (machines.map((found) => found.name).join('') !== 'ABC') fail();
+    return {
+      kind: 'three',
+      trading: flag(fields.trading),
+      machines,
+      takeover: optional(fields.takeover, takeover),
+    };
+  });
+}

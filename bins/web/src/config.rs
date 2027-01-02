@@ -1,4 +1,5 @@
 use std::fmt;
+use std::net::SocketAddr;
 use std::path::Path;
 use std::time::Duration;
 
@@ -19,6 +20,7 @@ struct File {
     door: LinkConfig,
     feed: LinkConfig,
     session_seconds: Option<u64>,
+    status: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -48,6 +50,7 @@ pub struct Config {
     pub(crate) door: LinkConfig,
     pub(crate) feed: LinkConfig,
     pub(crate) session: Duration,
+    pub(crate) status: Option<[SocketAddr; 3]>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -59,6 +62,7 @@ pub enum ConfigError {
     GitHubUrl(&'static str),
     Login(&'static str),
     SessionLength,
+    Status,
 }
 
 impl fmt::Display for ConfigError {
@@ -84,6 +88,10 @@ impl fmt::Display for ConfigError {
                  of 1 to {LONGEST_PASSWORD}, with no spaces"
             ),
             Self::SessionLength => f.write_str("'session_seconds' cannot be zero"),
+            Self::Status => f.write_str(
+                "'status' must be three different addresses with commas between, such as \
+                 127.0.0.1:7903,127.0.0.1:7923,127.0.0.1:7943",
+            ),
         }
     }
 }
@@ -137,7 +145,9 @@ impl Config {
         if session == 0 {
             return Err(ConfigError::SessionLength);
         }
+        let status = file.status.as_deref().map(three).transpose()?;
         Ok(Self {
+            status,
             port: file.port,
             origin: file.origin,
             secure_cookies: !local,
@@ -147,6 +157,18 @@ impl Config {
             feed: file.feed,
             session: Duration::from_secs(session),
         })
+    }
+}
+
+fn three(list: &str) -> Result<[SocketAddr; 3], ConfigError> {
+    let addresses: Vec<SocketAddr> = list
+        .split(',')
+        .map(str::parse)
+        .collect::<Result<_, _>>()
+        .map_err(|_| ConfigError::Status)?;
+    match addresses[..] {
+        [a, b, c] if a != b && b != c && a != c => Ok([a, b, c]),
+        _ => Err(ConfigError::Status),
     }
 }
 

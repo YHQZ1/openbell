@@ -12,7 +12,8 @@ use openbell_sequencer::OsDisk;
 
 const USAGE: &str = "usage: openbell-exchange --config FILE --logs DIR [--now YYYYMMDDTHHMMSS] \
                      [--port N] [--feed-port N] [--door-port N] [--fingerprints] \
-                     [--machine A|B|C --machines HOST:PORT,HOST:PORT,HOST:PORT]";
+                     [--machine A|B|C --machines HOST:PORT,HOST:PORT,HOST:PORT \
+                     [--status-port N]]";
 const ORDERS_PORT: u16 = 7900;
 const FEED_PORT: u16 = 7901;
 const DOOR_PORT: u16 = 7902;
@@ -26,6 +27,7 @@ struct Arguments {
     door_port: u16,
     fingerprints: bool,
     machine: Option<(Id, [SocketAddr; 3])>,
+    status_port: Option<u16>,
 }
 
 fn parse_machine(name: &str) -> Option<Id> {
@@ -55,6 +57,7 @@ fn parse_arguments(mut words: impl Iterator<Item = String>) -> Option<Arguments>
     let mut fingerprints = false;
     let mut machine = None;
     let mut machines = None;
+    let mut status_port = None;
     while let Some(word) = words.next() {
         match word.as_str() {
             "--config" => config = Some(PathBuf::from(words.next()?)),
@@ -66,12 +69,13 @@ fn parse_arguments(mut words: impl Iterator<Item = String>) -> Option<Arguments>
             "--fingerprints" => fingerprints = true,
             "--machine" => machine = Some(parse_machine(&words.next()?)?),
             "--machines" => machines = Some(parse_machines(&words.next()?)?),
+            "--status-port" => status_port = Some(words.next()?.parse().ok()?),
             _ => return None,
         }
     }
     let machine = match (machine, machines) {
         (Some(machine), Some(machines)) => Some((machine, machines)),
-        (None, None) => None,
+        (None, None) if status_port.is_none() => None,
         _ => return None,
     };
     Some(Arguments {
@@ -83,6 +87,7 @@ fn parse_arguments(mut words: impl Iterator<Item = String>) -> Option<Arguments>
         door_port,
         fingerprints,
         machine,
+        status_port,
     })
 }
 
@@ -119,6 +124,10 @@ fn run(arguments: Arguments) -> Result<(), Box<dyn std::error::Error>> {
             machine,
             listener: TcpListener::bind(addresses[machine.index()])?,
             addresses,
+            status: arguments
+                .status_port
+                .map(|port| TcpListener::bind((Ipv4Addr::LOCALHOST, port)))
+                .transpose()?,
             notices: Arc::new(|notice: &str| {
                 let _nobody_reading = writeln!(io::stdout(), "{notice}");
             }),
@@ -154,6 +163,9 @@ fn run(arguments: Arguments) -> Result<(), Box<dyn std::error::Error>> {
     writeln!(out, "feed on {}", server.feed)?;
     if let Some(door) = server.door {
         writeln!(out, "door on {door}")?;
+    }
+    if let Some(status) = server.status {
+        writeln!(out, "status on {status}")?;
     }
     writeln!(out, "session {}", server.session)?;
     out.flush()?;

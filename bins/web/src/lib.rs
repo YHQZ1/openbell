@@ -10,6 +10,7 @@ mod github;
 mod json;
 mod link;
 mod live;
+pub mod machines;
 pub mod portfolio;
 pub mod price;
 mod secret;

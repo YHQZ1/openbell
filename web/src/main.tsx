@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { newClickId } from './account/click';
 import { createDesk } from './account/desk';
 import { browserHttp } from './account/http';
+import { createMachines } from './account/machines';
 import { createQuotes } from './account/quotes';
 import { browserFrames } from './market/browserFrames';
 import { browserDelay, browserSocket } from './market/browserSocket';
@@ -41,9 +42,10 @@ const desk = createDesk({
 const quotes =
   choice.kind === 'live' ? createQuotes(browserSocket(choice.url), browserDelay) : undefined;
 desk.start();
+const machines = createMachines(browserHttp, browserDelay);
 
 createRoot(root).render(
   <StrictMode>
-    <App source={source} desk={desk} quotes={quotes} />
+    <App source={source} desk={desk} quotes={quotes} machines={machines} />
   </StrictMode>,
 );

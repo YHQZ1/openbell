@@ -22,6 +22,7 @@ It listens on this machine only. It needs Postgres, with a database that already
 | `github` | The OAuth app's id and secret, and GitHub's three addresses. In the app's settings the callback address is the origin followed by `/auth/callback` |
 | `door`, `feed` | Where the exchange is, and the two logins |
 | `session_seconds` | How long a login lasts. Seven days if left out |
+| `status` | The [status ports](replication.md#asking-a-machine-how-it-is) of A, B and C, as one string with commas. Left out, [the machines](#watching-the-three-machines) are not watched. `market.sh --machines` fills it in |
 
 ## Logging in
 
@@ -36,7 +37,7 @@ The first login gives a person an account number for the browser. It is a random
 
 ## Routes
 
-Every request except the two under `/auth` that start a login needs the session cookie. A request that changes something must carry an `Origin` header equal to `origin`, and so must the WebSocket. No answer may be cached.
+Every request needs the session cookie, except the two under `/auth` that start a login and `GET /api/machines`. A request that changes something must carry an `Origin` header equal to `origin`, and so must the WebSocket. No answer may be cached.
 
 | Route | What it does |
 |---|---|
@@ -50,6 +51,7 @@ Every request except the two under `/auth` that start a login needs the session 
 | `POST /api/key` | Makes or replaces the bot key. Answers `{username, key}` once |
 | `DELETE /api/key` | Switches the key off |
 | `GET /api/live` | A WebSocket of this person's replies |
+| `GET /api/machines` | What the [three machines](#watching-the-three-machines) say. No login |
 
 ### Numbers
 
@@ -168,6 +170,30 @@ A new session name means a new trading day, read from message 1. So does a strea
 `door.address` and `feed.address` each take one address or [several](replication.md#how-a-client-finds-the-leader).
 
 Prices for `now` orders come from the public feed, which the service follows separately, rebuilding the books as the [market data service](code-guide.md#the-market-data-service) does.
+
+## Watching the three machines
+
+The service asks each status port for its line, waits at most 500 ms, and asks again 200 ms later. It does this whether or not anyone is looking, and answers `GET /api/machines` from what it last heard, so more viewers do not mean more questions.
+
+```json
+{"watching": true, "trading": true,
+ "machines": [{"name": "A", "state": "silent"},
+              {"name": "B", "state": "leader", "term": 5, "saved": 1234, "confirmed": 1230, "behind": 0},
+              {"name": "C", "state": "follower", "term": 5, "saved": 1230, "confirmed": 1230, "behind": 4}],
+ "takeover": {"from": "A", "to": "B", "took_ms": 640, "at": 1798863577576}}
+```
+
+Without `status` the answer is `{"watching": false}`.
+
+| Question | Answer |
+|---|---|
+| Who leads? | A machine that says it leads and has the highest term heard. A frozen leader that wakes still says it leads, with a lower term, and is shown as following |
+| How far behind is a machine? | The leader's last saved number less its own. `null` when there is no leader |
+| What is a takeover? | A different machine taking orders in a higher term than the last one heard taking them |
+| How long did it take? | From the last time the old leader was heard taking orders to the first time the new one was. Both are heard up to about 200 ms late, so it is near, not exact |
+| `at` | When it was heard, in milliseconds since 1970 |
+
+When no machine answers, the terms and the leader are forgotten, because the next ones heard may be a new market that counts from 1. So the first leader after that is not reported as a takeover. The last takeover is kept until the service stops.
 
 ## What Postgres holds
 

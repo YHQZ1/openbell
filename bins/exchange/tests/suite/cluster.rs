@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 use std::fs;
-use std::io::{self, Write};
-use std::net::{SocketAddr, TcpListener};
+use std::io::{self, Read, Write};
+use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::Path;
 use std::process::{Command as Process, Stdio};
 use std::sync::Arc;
@@ -14,6 +14,7 @@ use openbell_exchange::{Cluster, Config, Error, Options, Server, clock_from};
 use openbell_protocol::itch::Side;
 use openbell_protocol::ouch::{Inbound, Outbound, TimeInForce};
 use openbell_protocol::soup::{ClientPacket, ServerPacket};
+use openbell_protocol::status::{Role, Status};
 use openbell_raft::Id;
 use openbell_sequencer::{Entry, Header, Log};
 
@@ -74,6 +75,7 @@ impl Machines {
         process
             .args(arguments)
             .args(["--machine", NAMES[index], "--machines", &self.addresses])
+            .args(["--status-port", "0"])
             .args(self.printing_fingerprints.then_some("--fingerprints"));
         process
     }
@@ -362,6 +364,70 @@ fn with_two_machines_dead_trading_stops_until_one_is_back() {
 
     orders.finish(&machines, &[leader, first]);
     machines.agree(&[leader, first]);
+}
+
+fn status(machine: &Exchange) -> Status {
+    let mut socket = TcpStream::connect(machine.status).unwrap();
+    socket.set_read_timeout(Some(PATIENCE)).unwrap();
+    let mut line = Vec::new();
+    socket.read_to_end(&mut line).unwrap();
+    Status::read(&line).unwrap()
+}
+
+fn level(machines: &Machines) -> [Status; 3] {
+    let started = Instant::now();
+    loop {
+        let all = [0, 1, 2].map(|index| status(machines.machine(index)));
+        let leader = all.iter().find(|one| one.role == Role::Trading);
+        if leader.is_some_and(|leader| {
+            all.iter().all(|one| {
+                (one.term, one.saved, one.confirmed) == (leader.term, leader.saved, leader.saved)
+            })
+        }) {
+            return all;
+        }
+        assert!(started.elapsed() < PATIENCE, "never level: {all:?}");
+        thread::sleep(A_WHILE);
+    }
+}
+
+#[test]
+fn every_machine_answers_its_status_whether_or_not_it_takes_clients() {
+    let machines = Machines::started();
+    let (leader, client) = machines.leader();
+    let silent: Vec<TcpStream> = (0..60)
+        .map(|index| TcpStream::connect(machines.machine(index % 3).status).unwrap())
+        .collect();
+    let before = level(&machines);
+
+    Orders::default().trade(&client, 10);
+    let after = level(&machines);
+
+    for (index, one) in after.iter().enumerate() {
+        assert_eq!(one.machine, index);
+        let role = if index == leader {
+            Role::Trading
+        } else {
+            Role::Following
+        };
+        assert_eq!(one.role, role);
+        assert!(one.saved >= before[index].saved + 10, "{after:?}");
+        assert!(machines.machine(index).status.ip().is_loopback());
+    }
+    drop(silent);
+}
+
+#[test]
+fn a_status_port_is_only_for_one_of_three_machines() {
+    let home = Home::new();
+    let status = Process::new(BINARY)
+        .args(home.arguments())
+        .args(["--status-port", "0"])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .unwrap();
+    assert_eq!(status.code(), Some(2));
 }
 
 fn signal(machine: &Exchange, signal: &str) {
@@ -718,6 +784,7 @@ fn three_machines_in_one_process_and_a_failing_disk_stops_only_its_own() {
                 clock: Box::new(clock_from(home.at("120000"))),
                 trace: None,
                 cluster: Some(Cluster {
+                    status: None,
                     machine,
                     listener,
                     addresses,
