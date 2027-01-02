@@ -314,6 +314,9 @@ fn machine(first: Machine) -> Fake {
                                 return;
                             }
                         }
+                        if let Machine::Silent = *state.lock().unwrap() {
+                            thread::sleep(Duration::from_secs(30));
+                        }
                     }
                     Machine::NotLeading | Machine::Silent => {
                         thread::sleep(Duration::from_secs(30));
@@ -448,7 +451,8 @@ fn a_connection_that_goes_silent_is_given_up_after_three_seconds_for_another_mac
     listener.becomes(leads(2));
 
     assert_eq!(lines(&news, 3), ["lost", "joined 1 behind", "2"]);
-    assert!(silent_from.elapsed() < Duration::from_secs(5));
+    let took = silent_from.elapsed();
+    assert!(took < Duration::from_millis(3_700), "{took:?}");
 }
 
 #[test]
@@ -503,6 +507,10 @@ fn a_list_of_addresses_is_read_and_anything_else_is_refused() {
     );
     let three: Machines = "127.0.0.1:1,127.0.0.1:2,127.0.0.1:3".parse().unwrap();
     assert!(three.several());
+    assert_eq!(
+        three.silent_after(Duration::from_secs(10)),
+        Duration::from_secs(3)
+    );
     for bad in ["", "127.0.0.1", "127.0.0.1:1,", "127.0.0.1:1 127.0.0.1:2"] {
         assert!(bad.parse::<Machines>().is_err(), "{bad}");
     }

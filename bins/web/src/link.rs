@@ -358,10 +358,13 @@ impl Follower {
                     }
                 }
                 _ = pace.tick() => {
-                    silent = last.elapsed() > silence;
-                    if silent || wire.packet(&ClientPacket::Heartbeat).await.is_err() {
+                    if wire.packet(&ClientPacket::Heartbeat).await.is_err() {
                         break;
                     }
+                }
+                () = sleep(silence.saturating_sub(last.elapsed())) => {
+                    silent = true;
+                    break;
                 }
                 () = wire.closed.notified() => break,
             }

@@ -394,6 +394,22 @@ impl Exchange {
         });
     }
 
+    pub(crate) fn replace_the_log_with_a_longer_one(&self, account: u32, cash: u64) {
+        self.change(|inner| {
+            let length = inner.replies.len();
+            inner.hang_up();
+            inner.open_day(&[Closing {
+                account,
+                cash,
+                shares: vec![(0, 1); length],
+            }]);
+        });
+    }
+
+    pub(crate) fn say_nonsense(&self) {
+        self.change(|inner| inner.replies.push(b"?".to_vec()));
+    }
+
     pub(crate) fn hold(&self) {
         self.change(|inner| inner.holding = true);
     }

@@ -9,6 +9,7 @@ mod login;
 mod portfolio;
 mod postgres;
 mod real;
+mod relay;
 mod security;
 mod trading;
 mod units;
