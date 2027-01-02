@@ -63,7 +63,7 @@ This set of rules is **Raft**, a published and widely used algorithm ([paper](ht
 - **The log file gets a second version.** Each batch also records its term, and the uncommitted end can be removed.
 - **At start, a machine applies only what is known to be committed.** Today it replays its whole log at once. With copies, the last messages may not have been committed, so it waits to hear from a leader.
 - **Each machine also saves its term and its vote** before it answers. Otherwise a restart could make it vote twice in one election.
-- **Clients get a list of addresses** and try each until one answers. This covers the bots, the web service and the market data service.
+- **Clients get a list of addresses** and try each until one answers. This covers the bots, the web service and the market data service. A killed leader closes its connections, so they move at once. A **frozen** one says nothing, and they wait 3 seconds before leaving it, so a freeze misses the 2-second goal. A shorter wait would leave a leader that is only slow.
 
 ### Midnight
 
