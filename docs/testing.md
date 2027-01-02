@@ -87,7 +87,7 @@ Set `OPENBELL_CRASH_SEED` to reuse a seed. It repeats the orders, but not the ex
 ## Tests for three machines
 
 - `bins/exchange/src/cluster/tests.rs` drives the core thread alone, with a pretend second machine, a disk that answers when told and a clock moved by hand. One test for each rule.
-- `bins/exchange/tests/suite/cluster.rs` runs the real program three times over, with kills, `SIGSTOP`, lost folders, cut logs and midnight. One test runs three in one process with a failing disk.
+- `bins/exchange/tests/suite/cluster.rs` runs the real program three times over, with kills, `SIGSTOP`, lost folders, cut logs and midnight. One test runs three in one process with a failing disk. Its machines must know each other's ports before they start, so the test picks ports between 20,000 and 32,000. Linux gives ports from 32,768 up to other connections, and one of those could already be taken.
 - `wire.rs` checks the frames between machines.
 
 As above, **none of it is a power failure**, and all three machines run on one computer, so the network never splits or delays. The [simulator](raft.md) covers those for the rules, not for the driver.
