@@ -6,7 +6,7 @@ use crate::leader::Leadership;
 use crate::log::Log;
 use crate::message::{Action, Ballot, Batch, Id, Message, Source};
 use crate::random::Random;
-use crate::{LONGEST_WAIT, SHORTEST_WAIT};
+use crate::{LEADER_PATIENCE, LONGEST_WAIT, SHORTEST_WAIT};
 
 #[derive(Debug)]
 pub(crate) enum Role {
@@ -162,6 +162,19 @@ impl Raft {
     #[must_use]
     pub fn is_leading(&self) -> bool {
         matches!(&self.role, Role::Leader(leadership) if leadership.announced)
+    }
+
+    #[must_use]
+    pub fn a_follower_is_behind_by(&self, batches: usize) -> bool {
+        let Role::Leader(leadership) = &self.role else {
+            return false;
+        };
+        let end = self.log.last().number;
+        self.id.others().iter().any(|peer| {
+            let (heard_at, acked) = leadership.progress(*peer);
+            self.now.saturating_sub(heard_at) < LEADER_PATIENCE
+                && self.log.batches_between(acked, end) > batches
+        })
     }
 
     pub(crate) fn is_sure(&self) -> bool {

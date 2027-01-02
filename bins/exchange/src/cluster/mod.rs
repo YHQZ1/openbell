@@ -36,6 +36,8 @@ const EVENTS_AT_ONCE: usize = 64;
 const APPLIED_AT_ONCE: u64 = 1_000;
 const MOST_IN_A_BATCH: usize = 1_000;
 const MOST_UNSAVED: usize = 2;
+const FAR_BEHIND: usize = 16;
+const NEARLY_LEVEL: usize = 3;
 const MOST_UNCOMMITTED: u64 = 10_000;
 const MOST_HELD: usize = 32;
 const MOST_RECENT_BYTES: usize = 32 * 1024 * 1024;
@@ -192,7 +194,10 @@ struct Driver {
     generation: u64,
     loading: bool,
     held: [VecDeque<Message>; 3],
-    unsaved: VecDeque<u64>,
+    unsaved: VecDeque<(u64, Instant)>,
+    slowed: bool,
+    saved_at: Instant,
+    saving_took: Duration,
     waiting: Vec<Vec<u8>>,
 
     leading: bool,
@@ -248,6 +253,9 @@ impl Driver {
             loading: false,
             held: Default::default(),
             unsaved: VecDeque::new(),
+            slowed: false,
+            saved_at: Instant::now(),
+            saving_took: Duration::ZERO,
             waiting: Vec::new(),
             leading: false,
             open: false,
@@ -366,8 +374,14 @@ impl Driver {
             }
             Event::Peer(_, Frame::Hello(_)) | Event::Wake => {}
             Event::Disk(Done::Saved(ticket)) => {
-                while self.unsaved.front().is_some_and(|&first| first <= ticket) {
+                while let Some(&(first, asked)) = self.unsaved.front() {
+                    if first > ticket {
+                        break;
+                    }
                     self.unsaved.pop_front();
+                    let now = Instant::now();
+                    self.saving_took = now - asked.max(self.saved_at);
+                    self.saved_at = now;
                 }
                 self.raft.saved(now, ticket, &mut actions);
             }
@@ -472,7 +486,7 @@ impl Driver {
                         entries,
                     });
                     self.last = saved.last();
-                    self.unsaved.push_back(ticket);
+                    self.unsaved.push_back((ticket, Instant::now()));
                     self.keep(Arc::clone(&saved));
                     self.ask(Job::Save {
                         batch: saved,
@@ -734,7 +748,10 @@ impl Driver {
                     .collect();
                 self.propose(gateway, peers)?;
             }
-        } else if self.open && self.last - self.applied < MOST_UNCOMMITTED {
+        } else if self.open
+            && self.last - self.applied < MOST_UNCOMMITTED
+            && !self.waits_for_a_follower()
+        {
             let day = self.book.today.day;
             self.waiting = commands
                 .try_iter()
@@ -747,6 +764,16 @@ impl Driver {
             }
         }
         Ok(())
+    }
+
+    fn waits_for_a_follower(&mut self) -> bool {
+        let allowed = if self.slowed {
+            NEARLY_LEVEL
+        } else {
+            FAR_BEHIND
+        };
+        self.slowed = self.raft.a_follower_is_behind_by(allowed);
+        self.slowed && (!self.unsaved.is_empty() || self.saved_at.elapsed() < self.saving_took)
     }
 
     fn propose(&mut self, gateway: &Gateway, peers: &Peers) -> Result<(), Error> {

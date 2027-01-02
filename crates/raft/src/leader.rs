@@ -33,6 +33,13 @@ struct Asked {
     end: u64,
 }
 
+impl Leadership {
+    pub(crate) fn progress(&self, peer: Id) -> (u64, u64) {
+        let peer = self.peers[peer.index()];
+        (peer.heard_at, peer.acked)
+    }
+}
+
 impl Raft {
     pub(crate) fn take_the_lead(&mut self, out: &mut Vec<Action>) {
         let before = self.log.last().number;
