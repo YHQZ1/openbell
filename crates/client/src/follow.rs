@@ -1,13 +1,16 @@
-use std::net::{SocketAddr, TcpStream};
+use std::io;
+use std::net::TcpStream;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use openbell_protocol::soup::RejectCode;
 
-use crate::connection::{ConnectError, Connection, Heard, Login};
+use crate::connection::{ConnectError, Connection, Heard, Login, PATIENCE};
+use crate::machines::Machines;
 
 const BEFORE_TRYING_AGAIN: Duration = Duration::from_millis(200);
 const THE_END: u64 = u64::MAX;
+const A_MACHINE_CAN_BE_BEHIND_FOR: Duration = Duration::from_secs(5);
 
 pub enum News {
     NewDay,
@@ -22,7 +25,8 @@ pub enum News {
 }
 
 struct Follower<F> {
-    address: SocketAddr,
+    machines: Machines,
+    behind_since: Option<Instant>,
     login: Login,
     heard: F,
     session: Vec<u8>,
@@ -32,13 +36,19 @@ struct Follower<F> {
 
 enum Ended {
     TryAgain,
+    Lost,
     NobodyListening,
     Failed(String),
 }
 
-pub fn follow(address: SocketAddr, login: Login, heard: impl FnMut(News) -> bool + Send + 'static) {
+pub fn follow(
+    machines: impl Into<Machines>,
+    login: Login,
+    heard: impl FnMut(News) -> bool + Send + 'static,
+) {
     let mut follower = Follower {
-        address,
+        machines: machines.into(),
+        behind_since: None,
         login,
         heard,
         session: Vec::new(),
@@ -48,7 +58,13 @@ pub fn follow(address: SocketAddr, login: Login, heard: impl FnMut(News) -> bool
     thread::spawn(move || {
         loop {
             match follower.attach() {
-                Ok(()) | Err(Ended::TryAgain) => thread::sleep(BEFORE_TRYING_AGAIN),
+                Ok(()) | Err(Ended::Lost) => {
+                    let machines = &follower.machines;
+                    thread::sleep(machines.again_after_losing(BEFORE_TRYING_AGAIN));
+                }
+                Err(Ended::TryAgain) => {
+                    thread::sleep(follower.machines.try_next(BEFORE_TRYING_AGAIN));
+                }
                 Err(Ended::NobodyListening) => return,
                 Err(Ended::Failed(why)) => {
                     let _heard = follower.tell(News::Failed(why));
@@ -67,17 +83,21 @@ fn day(session: &[u8]) -> Option<&[u8]> {
 
 impl<F: FnMut(News) -> bool> Follower<F> {
     fn log_in(&self, session: &[u8], sequence: u64) -> Result<Connection, Ended> {
-        Connection::log_in(self.address, &self.login, session, sequence).map_err(
-            |error| match error {
-                ConnectError::Network(_) => Ended::TryAgain,
-                ConnectError::Refused(RejectCode::SessionNotAvailable) if !session.is_empty() => {
-                    Ended::TryAgain
-                }
-                ConnectError::Refused(_) => {
-                    Ended::Failed(format!("{}: {error}", self.login.username))
-                }
-            },
+        Connection::log_in_within(
+            self.machines.address(),
+            &self.login,
+            session,
+            sequence,
+            self.machines.answer_within(PATIENCE),
+            self.machines.silent_after(PATIENCE),
         )
+        .map_err(|error| match error {
+            ConnectError::Network(_) => Ended::TryAgain,
+            ConnectError::Refused(RejectCode::SessionNotAvailable) if !session.is_empty() => {
+                Ended::TryAgain
+            }
+            ConnectError::Refused(_) => Ended::Failed(format!("{}: {error}", self.login.username)),
+        })
     }
 
     fn turn_to(&mut self, session: Vec<u8>) -> Result<(), Ended> {
@@ -90,7 +110,7 @@ impl<F: FnMut(News) -> bool> Follower<F> {
                 (Some(before), Some(now)) if now > before
             );
             if !later {
-                return Err(Ended::Failed(format!(
+                return Err(self.unless_only_behind(format!(
                     "{}: the exchange is on an earlier trading day than it was, so its clock or \
                      its logs were changed",
                     self.login.username
@@ -104,12 +124,21 @@ impl<F: FnMut(News) -> bool> Follower<F> {
         Ok(())
     }
 
-    fn lost_messages(&self) -> Ended {
-        Ended::Failed(format!(
+    fn unless_only_behind(&mut self, why: String) -> Ended {
+        let since = *self.behind_since.get_or_insert_with(Instant::now);
+        if self.machines.several() && since.elapsed() < A_MACHINE_CAN_BE_BEHIND_FOR {
+            Ended::TryAgain
+        } else {
+            Ended::Failed(why)
+        }
+    }
+
+    fn lost_messages(&self) -> String {
+        format!(
             "{}: the exchange has lost messages that were already received, so its log was \
              deleted or replaced",
             self.login.username
-        ))
+        )
     }
 
     fn resume(&self) -> Result<Connection, Ended> {
@@ -120,7 +149,7 @@ impl<F: FnMut(News) -> bool> Follower<F> {
         loop {
             match connection.packets.listen() {
                 Ok(Heard::Message(again)) if again == self.last => return Ok(connection),
-                Ok(Heard::Message(_)) => return Err(self.lost_messages()),
+                Ok(Heard::Message(_)) => return Err(Ended::Failed(self.lost_messages())),
                 Ok(Heard::Heartbeat) => {}
                 Err(_) => return Err(Ended::TryAgain),
             }
@@ -133,22 +162,33 @@ impl<F: FnMut(News) -> bool> Follower<F> {
         let end = probe.sequence;
         self.turn_to(probe.session)?;
         let Some(behind) = end.checked_sub(self.next) else {
-            return Err(self.lost_messages());
+            let why = self.lost_messages();
+            return Err(self.unless_only_behind(why));
         };
         let mut connection = self.resume()?;
+        self.machines.found();
+        self.behind_since = None;
         self.tell(News::Joined {
             socket: connection.socket,
             session: self.session.clone(),
             behind,
         })?;
-        while let Ok(heard) = connection.packets.listen() {
-            if let Heard::Message(bytes) = heard {
-                self.next += 1;
-                self.last.clone_from(&bytes);
-                self.tell(News::Message(bytes))?;
+        let ended = loop {
+            match connection.packets.listen() {
+                Ok(Heard::Message(bytes)) => {
+                    self.next += 1;
+                    self.last.clone_from(&bytes);
+                    self.tell(News::Message(bytes))?;
+                }
+                Ok(Heard::Heartbeat) => {}
+                Err(error) => break error,
             }
+        };
+        self.tell(News::Lost)?;
+        match ended.kind() {
+            io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut => Err(Ended::TryAgain),
+            _ => Err(Ended::Lost),
         }
-        self.tell(News::Lost)
     }
 
     fn tell(&mut self, news: News) -> Result<(), Ended> {

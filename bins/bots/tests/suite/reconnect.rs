@@ -162,8 +162,8 @@ fn two_visits(fake: Fake) -> (Visit, Visit) {
     let feed = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = |listener: &TcpListener| -> SocketAddr { listener.local_addr().unwrap() };
     let options = Options {
-        orders: address(&orders),
-        feed: address(&feed),
+        orders: address(&orders).into(),
+        feed: address(&feed).into(),
         report_every: None,
         run_for: None,
     };
@@ -265,8 +265,8 @@ fn a_reply_that_arrives_after_trading_stops_is_still_heard() {
     let orders = TcpListener::bind("127.0.0.1:0").unwrap();
     let feed = TcpListener::bind("127.0.0.1:0").unwrap();
     let options = Options {
-        orders: orders.local_addr().unwrap(),
-        feed: feed.local_addr().unwrap(),
+        orders: orders.local_addr().unwrap().into(),
+        feed: feed.local_addr().unwrap().into(),
         report_every: None,
         run_for: Some(Duration::from_millis(600)),
     };
@@ -301,8 +301,8 @@ fn a_replaced_log_that_has_grown_past_what_was_heard_stops_the_bots() {
     let orders = TcpListener::bind("127.0.0.1:0").unwrap();
     let feed = TcpListener::bind("127.0.0.1:0").unwrap();
     let options = Options {
-        orders: orders.local_addr().unwrap(),
-        feed: feed.local_addr().unwrap(),
+        orders: orders.local_addr().unwrap().into(),
+        feed: feed.local_addr().unwrap().into(),
         report_every: None,
         run_for: Some(Duration::from_secs(8)),
     };

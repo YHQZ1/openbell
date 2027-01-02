@@ -1,8 +1,8 @@
 use std::fmt;
-use std::net::SocketAddr;
 use std::path::Path;
 use std::time::Duration;
 
+use openbell_client::Machines;
 use serde::Deserialize;
 
 const LONGEST_USERNAME: usize = 6;
@@ -34,7 +34,7 @@ pub(crate) struct GitHubConfig {
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct LinkConfig {
-    pub(crate) address: SocketAddr,
+    pub(crate) address: Machines,
     pub(crate) username: String,
     pub(crate) password: String,
 }

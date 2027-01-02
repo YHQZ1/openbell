@@ -31,6 +31,14 @@ impl Books {
         self.connected && self.behind == 0
     }
 
+    fn joined(&mut self, behind: u64, resumed: bool) {
+        if !resumed {
+            *self = Self::default();
+        }
+        self.connected = true;
+        self.behind = behind;
+    }
+
     fn hear(&mut self, bytes: &[u8]) -> Result<(), itch::ParseError> {
         let message = itch::parse(bytes)?;
         if let Body::StockDirectory { symbol, .. } = message.body {
@@ -60,14 +68,11 @@ impl Prices {
                     Heard::Joined {
                         wire: joined,
                         behind,
+                        resumed,
                         ..
                     } => {
                         wire = Some(joined);
-                        *lock(&books) = Books {
-                            connected: true,
-                            behind,
-                            ..Books::default()
-                        };
+                        lock(&books).joined(behind, resumed);
                     }
                     Heard::Message(bytes) => {
                         if wire.is_some()
@@ -75,7 +80,7 @@ impl Prices {
                         {
                             say(&format!("feed: a message cannot be read: {error}"));
                             if let Some(wire) = wire.take() {
-                                wire.close();
+                                wire.start_over();
                             }
                         }
                     }

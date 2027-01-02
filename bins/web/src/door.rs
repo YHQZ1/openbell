@@ -112,13 +112,19 @@ impl Clerk {
                 wire,
                 session,
                 behind,
+                resumed,
             } => {
+                let accounts = match self.link.catching_up.take() {
+                    _ if !resumed => BTreeMap::new(),
+                    Some(half_read) => half_read.accounts,
+                    None => self.desk.ledger().accounts.clone(),
+                };
                 self.link = Connected {
                     wire: Some(wire),
                     catching_up: Some(CatchingUp {
                         day: session,
                         left: behind,
-                        accounts: BTreeMap::new(),
+                        accounts,
                     }),
                     asked_to_join: BTreeSet::new(),
                 };
@@ -129,7 +135,10 @@ impl Clerk {
             }
             Heard::Message(bytes) => self.message(&bytes).await,
             Heard::Lost => {
-                self.link = Connected::default();
+                self.link = Connected {
+                    catching_up: self.link.catching_up.take(),
+                    ..Connected::default()
+                };
                 self.desk.turn(Status::Away);
             }
         }
@@ -165,7 +174,7 @@ impl Clerk {
     fn give_up(&mut self) {
         say("door: the exchange sent something that does not fit, connecting again");
         if let Some(wire) = self.link.wire.take() {
-            wire.close();
+            wire.start_over();
         }
         self.link.catching_up = None;
         self.desk.turn(Status::Away);

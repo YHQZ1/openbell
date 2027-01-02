@@ -1,10 +1,10 @@
 use std::io::Write;
-use std::net::{Shutdown, SocketAddr, TcpStream};
+use std::net::{Shutdown, TcpStream};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use openbell_client::{Login, News, follow, send};
+use openbell_client::{Login, Machines, News, follow, send};
 use openbell_protocol::soup::ClientPacket;
 
 use super::board::Board;
@@ -20,7 +20,7 @@ pub struct Live {
 
 impl Live {
     #[must_use]
-    pub fn follow(address: SocketAddr, login: Login) -> Arc<Self> {
+    pub fn follow(machines: impl Into<Machines>, login: Login) -> Arc<Self> {
         let live = Arc::new(Self {
             board: Mutex::default(),
             started: Instant::now(),
@@ -28,7 +28,7 @@ impl Live {
         let socket: Arc<Mutex<Option<TcpStream>>> = Arc::default();
         keep_alive(Arc::clone(&socket));
         let heard = Arc::clone(&live);
-        follow(address, login, move |news| {
+        follow(machines, login, move |news| {
             heard.hear(news, &socket);
             true
         });

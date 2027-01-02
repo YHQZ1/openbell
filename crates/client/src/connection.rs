@@ -6,7 +6,7 @@ use std::time::Duration;
 use openbell_protocol::soup::{ClientPacket, PacketReader, RejectCode, ServerPacket};
 use serde::{Deserialize, Serialize};
 
-const PATIENCE: Duration = Duration::from_secs(10);
+pub(crate) const PATIENCE: Duration = Duration::from_secs(10);
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -103,10 +103,21 @@ impl Connection {
         session: &[u8],
         sequence: u64,
     ) -> Result<Self, ConnectError> {
-        let socket = TcpStream::connect_timeout(&address, PATIENCE)?;
+        Self::log_in_within(address, login, session, sequence, PATIENCE, PATIENCE)
+    }
+
+    pub(crate) fn log_in_within(
+        address: SocketAddr,
+        login: &Login,
+        session: &[u8],
+        sequence: u64,
+        answer_within: Duration,
+        silent_after: Duration,
+    ) -> Result<Self, ConnectError> {
+        let socket = TcpStream::connect_timeout(&address, answer_within)?;
         socket.set_nodelay(true)?;
-        socket.set_read_timeout(Some(PATIENCE))?;
-        socket.set_write_timeout(Some(PATIENCE))?;
+        socket.set_read_timeout(Some(answer_within))?;
+        socket.set_write_timeout(Some(answer_within))?;
         send(
             &socket,
             &ClientPacket::LoginRequest {
@@ -124,6 +135,8 @@ impl Connection {
             let packet = packets.packet()?;
             match ServerPacket::decode(&packet).map_err(io::Error::other)? {
                 ServerPacket::LoginAccepted { session, sequence } => {
+                    socket.set_read_timeout(Some(silent_after))?;
+                    socket.set_write_timeout(Some(silent_after))?;
                     return Ok(Self {
                         socket,
                         packets,

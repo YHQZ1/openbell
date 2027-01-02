@@ -6,9 +6,10 @@ use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 use openbell_bots::{ExchangeConfig, Options, Plan, Team, load, run};
+use openbell_client::Machines;
 
 const USAGE: &str = "usage: openbell-bots prepare --market FILE --config FILE
-       openbell-bots run --market FILE --config FILE [--orders ADDRESS] [--feed ADDRESS]
+       openbell-bots run --market FILE --config FILE [--orders ADDRESS[,..]] [--feed ADDRESS[,..]]
                          [--report SECONDS] [--seconds SECONDS]";
 const ORDERS_PORT: u16 = 7900;
 const FEED_PORT: u16 = 7901;
@@ -32,7 +33,7 @@ fn parse_arguments(mut words: impl Iterator<Item = String>) -> Option<Arguments>
         "run" => Task::Run,
         _ => return None,
     };
-    let local = |port| SocketAddr::from((Ipv4Addr::LOCALHOST, port));
+    let local = |port| Machines::from(SocketAddr::from((Ipv4Addr::LOCALHOST, port)));
     let mut market = None;
     let mut config = None;
     let mut options = Options {

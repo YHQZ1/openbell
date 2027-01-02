@@ -304,10 +304,9 @@ async fn a_day_that_ends_between_the_two_logins_starts_the_reading_again() {
 async fn while_it_is_reading_the_day_again_it_says_so_and_sends_nothing() {
     let world = World::start().await;
     let asha = world.person(1, "asha").await;
-    world.exchange.stop();
-    status(&asha, "away").await;
+    let mut world = world;
     world.exchange.mute(true);
-    world.exchange.come_back();
+    world.restart_service().await;
     status(&asha, "catching_up").await;
     let body = asha.limit(1, "AAA", "buy", 1, 1_000_000);
     let (code, answer) = asha.order(&body).await;
@@ -340,4 +339,80 @@ async fn an_account_is_asked_for_once_however_often_the_page_looks() {
     let join = format!("join {account}");
     let heard = world.exchange.heard();
     assert_eq!(heard.iter().filter(|&line| *line == join).count(), 1);
+}
+
+async fn bought(asha: &Person, number: u64) {
+    let body = asha.limit(number, "AAA", "buy", 1, 1_000_000);
+    assert_eq!(asha.order(&body).await.0, 202);
+    asha.settled(&body).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn after_a_lost_connection_it_asks_for_the_message_after_its_last_one() {
+    let world = World::start().await;
+    let asha = world.person(1, "asha").await;
+    bought(&asha, 1).await;
+    let before = asha.portfolio().await;
+    let read = world.exchange.door_messages();
+
+    world.exchange.stop();
+    status(&asha, "away").await;
+    world.exchange.come_back();
+    status(&asha, "ready").await;
+
+    assert_eq!(world.exchange.door_asked().last(), Some(&read));
+    assert_eq!(asha.portfolio().await, before);
+    bought(&asha, 2).await;
+    assert_eq!(
+        asha.portfolio().await["browser"]["cash_set_aside"],
+        2_000_000
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_connection_lost_while_catching_up_goes_on_from_where_it_got_to() {
+    let mut world = World::start().await;
+    let asha = world.person(1, "asha").await;
+    bought(&asha, 1).await;
+    bought(&asha, 2).await;
+    let before = asha.portfolio().await;
+    let read = world.exchange.door_messages();
+
+    world.exchange.cut_the_door_after(Some(read - 1));
+    world.restart_service().await;
+    eventually("it was cut twice", async || {
+        world
+            .exchange
+            .door_asked()
+            .iter()
+            .filter(|&&from| from == read - 1)
+            .count()
+            >= 2
+    })
+    .await;
+    world.exchange.cut_the_door_after(None);
+    status(&asha, "ready").await;
+
+    assert_eq!(asha.portfolio().await, before);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_replaced_log_of_the_same_day_is_read_from_the_start() {
+    let world = World::start().await;
+    let asha = world.person(1, "asha").await;
+    bought(&asha, 1).await;
+    let read = world.exchange.door_messages();
+
+    world.exchange.replace_the_log();
+
+    eventually("it read the new log from the start", async || {
+        world.exchange.door_asked().ends_with(&[read, 1])
+            || world.exchange.door_asked().ends_with(&[1])
+    })
+    .await;
+    status(&asha, "ready").await;
+    eventually("the new account", async || {
+        asha.portfolio().await["browser"]["orders"] == json!([])
+    })
+    .await;
 }
