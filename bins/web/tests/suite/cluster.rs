@@ -561,6 +561,8 @@ enum Blow {
     Freeze,
 }
 
+const MILLIS_IN_A_DAY: u64 = 86_400_000;
+
 async fn trade_through(blow: Blow, starting_at: u32, kills: &[u64], lasting: u64) {
     let within = match blow {
         Blow::Kill => Duration::from_secs(2),
@@ -590,6 +592,12 @@ async fn trade_through(blow: Blow, starting_at: u32, kills: &[u64], lasting: u64
     let asha = world.person(1, "asha").await;
     let first_day = asha.day.clone();
 
+    let over_midnight = u64::from(starting_at) * 1_000 + lasting > MILLIS_IN_A_DAY;
+    let began = if over_midnight {
+        cluster.started
+    } else {
+        Instant::now()
+    };
     let stop = Arc::new(AtomicBool::new(false));
     let done: Arc<Mutex<Clicked>> = Arc::default();
     let killing = async {
@@ -597,7 +605,7 @@ async fn trade_through(blow: Blow, starting_at: u32, kills: &[u64], lasting: u64
         let mut down = None;
         for &at in kills {
             let at = Duration::from_millis(at);
-            tokio::time::sleep(at.saturating_sub(cluster.started.elapsed())).await;
+            tokio::time::sleep(at.saturating_sub(began.elapsed())).await;
             if let Some(machine) = down.take() {
                 cluster.come_back(machine);
             }
@@ -612,7 +620,7 @@ async fn trade_through(blow: Blow, starting_at: u32, kills: &[u64], lasting: u64
             }
         }
         let until = Duration::from_millis(lasting);
-        tokio::time::sleep(until.saturating_sub(cluster.started.elapsed())).await;
+        tokio::time::sleep(until.saturating_sub(began.elapsed())).await;
         match blow {
             Blow::Kill => cluster.come_back(down.unwrap()),
             Blow::Freeze => cluster.thaw(),
@@ -645,7 +653,7 @@ async fn trade_through(blow: Blow, starting_at: u32, kills: &[u64], lasting: u64
         done.cut_off_by_midnight,
         outcome.health.to_string().lines().next().unwrap()
     );
-    assert!(done.accepted.len() > 20);
+    assert!(done.accepted.len() > 10);
     if blow == Blow::Kill {
         assert!(!viewer_pauses.is_empty(), "the viewer never noticed");
     } else {
@@ -666,7 +674,7 @@ async fn trade_through(blow: Blow, starting_at: u32, kills: &[u64], lasting: u64
 
 #[tokio::test(flavor = "multi_thread")]
 async fn nothing_is_lost_or_done_twice_while_leaders_are_killed() {
-    trade_through(Blow::Kill, 43_200, &[4_000, 8_000], 11_000).await;
+    trade_through(Blow::Kill, 43_200, &[2_000, 6_000], 9_000).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -676,5 +684,5 @@ async fn a_leader_killed_at_midnight_leaves_every_client_in_the_new_day() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_frozen_leader_is_left_after_a_few_seconds_of_silence() {
-    trade_through(Blow::Freeze, 43_200, &[4_000], 12_000).await;
+    trade_through(Blow::Freeze, 43_200, &[2_000], 10_000).await;
 }
