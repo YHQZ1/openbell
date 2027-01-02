@@ -7,7 +7,7 @@ use crate::error::Error;
 use crate::format::{
     BATCH_HEADER, BatchHeader, ENTRY_HEADER, FILE_HEADER, FILE_MAGIC, FileHeader, Header, Layout,
     MAX_BATCH, MAX_ENTRY, Mark, PREFIX, VERSION_ONE, VERSION_ONE_FILE_HEADER, VERSION_TWO,
-    decode_version_one, field, push_entry,
+    decode_version_one, field, push_entry, split_entry,
 };
 use crate::read::{Batches, Entries, Entry, Opening, Position, Walk, read_batch};
 use crate::upgrade::upgrade;
@@ -51,6 +51,13 @@ impl Log {
     }
 }
 
+pub fn needs_upgrade_on<D: Disk>(disk: &D, path: &Path) -> Result<bool, Error> {
+    Ok(matches!(
+        read_file_header(&disk.open(path)?)?,
+        Found::One(..)
+    ))
+}
+
 impl<F: DiskFile> Log<F> {
     pub fn create_on<D: Disk<File = F>>(
         disk: &D,
@@ -66,6 +73,45 @@ impl<F: DiskFile> Log<F> {
         header: Header,
         previous: Mark,
         opening: &[Entry<'_>],
+    ) -> Result<Self, Error> {
+        Self::build(disk, path, header, previous, opening, None)
+    }
+
+    pub fn next_file_on<D: Disk<File = F>>(
+        &self,
+        disk: &D,
+        path: &Path,
+        header: Header,
+        after: u64,
+        opening: &[Entry<'_>],
+    ) -> Result<Self, Error> {
+        let carried = match after.checked_add(1) {
+            Some(next) if next < self.end.next_number => {
+                let index = self
+                    .batches
+                    .binary_search_by_key(&next, |record| record.start.next_number)
+                    .map_err(|_| Error::NotABatchStart)?;
+                Some(self.batches[index].start)
+            }
+            Some(next) if next == self.end.next_number => None,
+            _ => return Err(Error::NotABatchStart),
+        };
+        let term = self.term_at(after).ok_or(Error::NotABatchStart)?;
+        let previous = Mark {
+            term,
+            number: after,
+        };
+        let carried = carried.map(|from| Walk::new(&self.file, self.layout, from, self.end.offset));
+        Self::build(disk, path, header, previous, opening, carried)
+    }
+
+    fn build<D: Disk<File = F>>(
+        disk: &D,
+        path: &Path,
+        header: Header,
+        previous: Mark,
+        opening: &[Entry<'_>],
+        carried: Option<Walk<'_, F>>,
     ) -> Result<Self, Error> {
         refuse_existing(disk, path)?;
         if opening.iter().any(|entry| entry.bytes.len() > MAX_ENTRY) {
@@ -116,11 +162,32 @@ impl<F: DiskFile> Log<F> {
             file.write_at(&buffer, at.offset)?;
             at = next;
         }
+        let first = messages_start(at, previous, next_number);
+        let mut end = first;
+        let mut batches = Vec::new();
+        if let Some(mut walk) = carried {
+            while let Some(batch) = walk.next_block()? {
+                buffer.clear();
+                buffer.resize(BATCH_HEADER, 0);
+                buffer.extend_from_slice(&walk.body);
+                let starts = split_entry(&walk.body).map(|(time, ..)| time);
+                if starts.is_none_or(|time| time < end.last_time) {
+                    return Err(Error::TimeWentBack);
+                }
+                let time = walk.at.last_time;
+                let next = finish_block(&layout, end, batch.term, batch.count, time, &mut buffer);
+                file.write_at(&buffer, end.offset)?;
+                batches.push(Record {
+                    start: end,
+                    term: batch.term,
+                });
+                end = next;
+            }
+        }
         file.sync()?;
         disk.rename(&temporary, path)?;
         disk.sync_directory(path)?;
-        let first = messages_start(at, previous, next_number);
-        Ok(Self::new(file, layout, previous, first, Vec::new(), first))
+        Ok(Self::new(file, layout, previous, first, batches, end))
     }
 
     pub fn open_on<D: Disk<File = F>>(

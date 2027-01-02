@@ -31,7 +31,7 @@ frame() {
   message "$1" "$2"
 }
 
-targets=(parse frames ouch_inbound ouch_outbound soup)
+targets=(parse frames ouch_inbound ouch_outbound soup peer)
 
 seeds=target/seeds
 for target in "${targets[@]}"; do
@@ -71,6 +71,12 @@ ouch="$seeds/ouch_outbound"
 soup="$seeds/soup"
 { printf '\7\1\2\3' && printf '\0\57Luser  password  ' && alpha 29 && printf '1\0\1R\0\1O'; } >"$soup/client"
 { printf '\7\1\2\3' && printf '\0\37A' && alpha 29 && printf '1\0\2JA\0\3Shi\0\1H\0\1Z\0\3+hi'; } >"$soup/server"
+
+peer="$seeds/peer"
+{ printf '\1OBELPEER\0\1\0' && zeros 36; } >"$peer/hello"
+{ printf '\2' && zeros 8 && printf '\1' && zeros 24; } >"$peer/ask-vote"
+{ printf '\4' && zeros 40 && printf '\0\1' && zeros 7 && printf '\1' && zeros 7 && printf '\1\0\0\0\1\1\65\114\31' && zeros 11 && printf '\1Z'; } >"$peer/append"
+{ printf '\6' && zeros 16 && printf '\1' && zeros 16; } >"$peer/check"
 
 cargo fuzz build --fuzz-dir .
 

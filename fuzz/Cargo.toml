@@ -10,6 +10,7 @@ cargo-fuzz = true
 
 [dependencies]
 libfuzzer-sys = "0.4.13"
+openbell-exchange = { path = "../bins/exchange" }
 openbell-protocol = { path = "../crates/protocol" }
 
 [[bin]]
@@ -36,6 +37,13 @@ bench = false
 [[bin]]
 name = "ouch_outbound"
 path = "fuzz_targets/ouch_outbound.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "peer"
+path = "fuzz_targets/peer.rs"
 test = false
 doc = false
 bench = false

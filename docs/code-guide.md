@@ -338,7 +338,7 @@ The screen only knows the `MarketSource` interface in [types.ts](../web/src/mark
 | `discarded_bytes()` | How much opening cut off |
 | `Ballot::load_on`, `ballot.save_on` | Read or replace the ballot |
 
-The exchange uses term 1, `append` and the readers. `save`, `remove_from`, `batches_from`, `term_at` and the ballot are for the [three copies](stage-3-unkillable.md#how-the-parts-connect), and only tests call them so far.
+On one machine the exchange uses one term, `append` and the readers. [Three machines](replication.md) also use `save`, `remove_from`, `batches_from`, `term_at` and the ballot.
 
 The caller gives each entry a time, and `append` raises it if it is earlier than the one before. The returned `Stamp` holds the time that was saved, which is the one to give the engine, so that a replay sees the same.
 
@@ -414,9 +414,17 @@ The exchange refuses to start if the newest log is later than its clock, and nev
 | `keys.rs` | The bot keys the web service gave, and the bots logged in with them |
 | `translate.rs` | OUCH bytes to engine commands, and replies back to OUCH |
 | `stream.rs` | Every message sent so far on one session, numbered |
-| `market.rs` | The engine thread: save, apply, publish. Also the replay at start, and the new day |
+| `book.rs` | The engine and client streams: applying one command and sending its replies, on one machine or three |
+| `market.rs` | The engine thread on one machine: save, apply, publish. Also the replay at start, and the new day |
+| `entry.rs` | What a logged message is: a command, a new day, or nothing |
+| `peer.rs` | The frames between [three machines](replication.md#between-machines) |
+| `cluster/mod.rs` | The core thread of three machines: drives `raft`, applies, opens and closes the doors |
+| `cluster/files.rs` | Its disk thread, and what is read at start |
+| `cluster/net.rs` | Its connections to the other two |
 | `gateway.rs` | Connections: login, reading orders, writing replies |
 | `server.rs` | Opening the log and starting the threads |
+
+[Three machines](replication.md) have their own threads in place of the engine thread.
 
 **Read `Market::commit` first.** It is the whole order of work: encode the waiting commands, append them to the log, apply them with the times the log returned, then publish. Nothing is published before `append` returns, and if it fails, nothing ever is.
 

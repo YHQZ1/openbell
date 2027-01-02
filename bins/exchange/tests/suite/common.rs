@@ -224,6 +224,18 @@ impl Exchange {
         }
     }
 
+    pub(crate) fn says(&self, text: &str) {
+        loop {
+            let line = self
+                .lines
+                .recv_timeout(PATIENCE)
+                .expect("it did not say so");
+            if line.contains(text) {
+                return;
+            }
+        }
+    }
+
     pub(crate) fn said_anything(&self) -> bool {
         self.lines.recv_timeout(PATIENCE).is_ok()
     }

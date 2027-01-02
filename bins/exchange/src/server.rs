@@ -10,9 +10,11 @@ use openbell_engine::DecodeError;
 use openbell_sequencer::Disk;
 
 use crate::clock::Day;
+use crate::cluster::{self, Cluster};
 use crate::config::{Config, ConfigError};
-use crate::gateway::{Gateway, Port};
+use crate::gateway::{Gateway, Port, Take};
 use crate::market::{Market, Started};
+use crate::today::Current;
 
 const COMMANDS_WAITING: usize = 1_024;
 
@@ -25,6 +27,7 @@ pub struct Options {
     pub door: Option<TcpListener>,
     pub clock: Clock,
     pub trace: Option<Box<dyn Write + Send>>,
+    pub cluster: Option<Cluster>,
 }
 
 #[derive(Debug)]
@@ -39,6 +42,9 @@ pub enum Error {
     Trace(io::Error),
     Panicked,
     Stopped,
+    SharedFolder,
+    Cluster(String),
+    Diverged { number: u64, ours: u64, leader: u64 },
 }
 
 impl fmt::Display for Error {
@@ -60,6 +66,20 @@ impl fmt::Display for Error {
             Self::Trace(error) => write!(f, "cannot print fingerprints: {error}"),
             Self::Panicked => f.write_str("the engine thread failed"),
             Self::Stopped => f.write_str("no more orders can arrive"),
+            Self::SharedFolder => f.write_str(
+                "this folder has a ballot, so it belongs to one of three machines: start it with \
+                 --machine and --machines, or delete the ballot file to run on one machine again",
+            ),
+            Self::Cluster(problem) => f.write_str(problem),
+            Self::Diverged {
+                number,
+                ours,
+                leader,
+            } => write!(
+                f,
+                "after message {number} this machine's state is {ours:016x} and the leader's is \
+                 {leader:016x}: the copies differ"
+            ),
         }
     }
 }
@@ -70,6 +90,64 @@ impl From<openbell_sequencer::Error> for Error {
     fn from(error: openbell_sequencer::Error) -> Self {
         Self::Log(error)
     }
+}
+
+struct Ready {
+    current: Arc<Current>,
+    take: Take,
+    open: bool,
+    messages: u64,
+    fingerprint: u64,
+    discarded_bytes: u64,
+    run: Box<dyn FnOnce(Arc<Gateway>) -> io::Result<JoinHandle<Error>> + Send>,
+}
+
+fn alone<D>(
+    disk: D,
+    logs: PathBuf,
+    config: &Config,
+    clock: Clock,
+    trace: Option<Box<dyn Write + Send>>,
+) -> Result<Ready, Error>
+where
+    D: Disk + Send + 'static,
+    D::File: Send + 'static,
+{
+    if disk.exists(&logs.join("ballot")).map_err(Error::Folder)? {
+        return Err(Error::SharedFolder);
+    }
+    let Started {
+        market,
+        current,
+        discarded_bytes,
+    } = Market::start(
+        disk,
+        logs,
+        config.setup.clone(),
+        config
+            .accounts
+            .iter()
+            .map(|&(account, _)| account)
+            .collect(),
+        clock,
+        trace,
+    )?;
+    let (commands, waiting) = sync_channel(COMMANDS_WAITING);
+    let messages = market.messages();
+    let fingerprint = market.fingerprint();
+    Ok(Ready {
+        current,
+        take: Box::new(move |day, command| commands.send((day, command)).is_ok()),
+        open: true,
+        messages,
+        fingerprint,
+        discarded_bytes,
+        run: Box::new(move |_| {
+            thread::Builder::new()
+                .name("engine".into())
+                .spawn(move || market.run(&waiting))
+        }),
+    })
 }
 
 pub struct Server {
@@ -89,43 +167,57 @@ impl Server {
         D: Disk + Send + 'static,
         D::File: Send + 'static,
     {
-        let Started {
-            market,
-            current,
-            discarded_bytes,
-        } = Market::start(
-            disk,
-            options.logs,
-            config.setup.clone(),
-            config
-                .accounts
-                .iter()
-                .map(|&(account, _)| account)
-                .collect(),
-            options.clock,
-            options.trace,
-        )?;
-
-        let session = current.get().session.clone();
-        let (commands, waiting) = sync_channel(COMMANDS_WAITING);
-        let door_listener = options.door.filter(|_| config.door.is_some());
-        let gateway = Arc::new(Gateway::new(config, current, commands));
-        let orders = options.orders.local_addr().map_err(Error::Network)?;
-        let feed = options.feed.local_addr().map_err(Error::Network)?;
+        let Options {
+            logs,
+            orders: orders_listener,
+            feed: feed_listener,
+            door: door_listener,
+            clock,
+            trace,
+            cluster,
+        } = options;
+        let door_listener = door_listener.filter(|_| config.door.is_some());
+        let orders = orders_listener.local_addr().map_err(Error::Network)?;
+        let feed = feed_listener.local_addr().map_err(Error::Network)?;
         let door = door_listener
             .as_ref()
             .map(TcpListener::local_addr)
             .transpose()
             .map_err(Error::Network)?;
-        let messages = market.messages();
-        let fingerprint = market.fingerprint();
-        let engine = thread::Builder::new()
-            .name("engine".into())
-            .spawn(move || market.run(&waiting))
-            .map_err(Error::Network)?;
+
+        let Ready {
+            current,
+            take,
+            open,
+            messages,
+            fingerprint,
+            discarded_bytes,
+            run,
+        } = match cluster {
+            Some(cluster) => {
+                let started = cluster::start(disk, logs, &config, cluster, clock, trace)?;
+                Ready {
+                    current: started.current,
+                    take: started.take,
+                    open: false,
+                    messages: started.messages,
+                    fingerprint: started.fingerprint,
+                    discarded_bytes: started.discarded_bytes,
+                    run: started.run,
+                }
+            }
+            None => alone(disk, logs, &config, clock, trace)?,
+        };
+
+        let session = current.get().session.clone();
+        let gateway = Arc::new(Gateway::new(config, current, take));
+        if open {
+            gateway.open();
+        }
+        let engine = run(Arc::clone(&gateway)).map_err(Error::Network)?;
         let listeners = [
-            (Some(options.orders), Port::Orders),
-            (Some(options.feed), Port::Feed),
+            (Some(orders_listener), Port::Orders),
+            (Some(feed_listener), Port::Feed),
             (door_listener, Port::Door),
         ];
         for (listener, port) in listeners {

@@ -1,13 +1,18 @@
 use std::io::{self, Write};
-use std::net::{Ipv4Addr, TcpListener};
+use std::net::{Ipv4Addr, SocketAddr, TcpListener, ToSocketAddrs};
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::sync::Arc;
 
-use openbell_exchange::{Clock, Config, Options, Server, clock_from, parse_time, wall_clock};
+use openbell_exchange::{
+    Clock, Cluster, Config, Options, Server, clock_from, parse_time, wall_clock,
+};
+use openbell_raft::Id;
 use openbell_sequencer::OsDisk;
 
 const USAGE: &str = "usage: openbell-exchange --config FILE --logs DIR [--now YYYYMMDDTHHMMSS] \
-                     [--port N] [--feed-port N] [--door-port N] [--fingerprints]";
+                     [--port N] [--feed-port N] [--door-port N] [--fingerprints] \
+                     [--machine A|B|C --machines HOST:PORT,HOST:PORT,HOST:PORT]";
 const ORDERS_PORT: u16 = 7900;
 const FEED_PORT: u16 = 7901;
 const DOOR_PORT: u16 = 7902;
@@ -20,6 +25,24 @@ struct Arguments {
     feed_port: u16,
     door_port: u16,
     fingerprints: bool,
+    machine: Option<(Id, [SocketAddr; 3])>,
+}
+
+fn parse_machine(name: &str) -> Option<Id> {
+    Id::ALL
+        .into_iter()
+        .find(|id| format!("{id:?}").eq_ignore_ascii_case(name))
+}
+
+fn parse_machines(list: &str) -> Option<[SocketAddr; 3]> {
+    let addresses: Vec<SocketAddr> = list
+        .split(',')
+        .map(|address| address.to_socket_addrs().ok()?.next())
+        .collect::<Option<_>>()?;
+    let [a, b, c] = addresses[..] else {
+        return None;
+    };
+    (a != b && b != c && a != c).then_some([a, b, c])
 }
 
 fn parse_arguments(mut words: impl Iterator<Item = String>) -> Option<Arguments> {
@@ -30,6 +53,8 @@ fn parse_arguments(mut words: impl Iterator<Item = String>) -> Option<Arguments>
     let mut feed_port = FEED_PORT;
     let mut door_port = DOOR_PORT;
     let mut fingerprints = false;
+    let mut machine = None;
+    let mut machines = None;
     while let Some(word) = words.next() {
         match word.as_str() {
             "--config" => config = Some(PathBuf::from(words.next()?)),
@@ -39,9 +64,16 @@ fn parse_arguments(mut words: impl Iterator<Item = String>) -> Option<Arguments>
             "--feed-port" => feed_port = words.next()?.parse().ok()?,
             "--door-port" => door_port = words.next()?.parse().ok()?,
             "--fingerprints" => fingerprints = true,
+            "--machine" => machine = Some(parse_machine(&words.next()?)?),
+            "--machines" => machines = Some(parse_machines(&words.next()?)?),
             _ => return None,
         }
     }
+    let machine = match (machine, machines) {
+        (Some(machine), Some(machines)) => Some((machine, machines)),
+        (None, None) => None,
+        _ => return None,
+    };
     Some(Arguments {
         config: config?,
         logs: logs?,
@@ -50,6 +82,7 @@ fn parse_arguments(mut words: impl Iterator<Item = String>) -> Option<Arguments>
         feed_port,
         door_port,
         fingerprints,
+        machine,
     })
 }
 
@@ -81,6 +114,17 @@ fn run(arguments: Arguments) -> Result<(), Box<dyn std::error::Error>> {
     } else {
         None
     };
+    let cluster = match arguments.machine {
+        Some((machine, addresses)) => Some(Cluster {
+            machine,
+            listener: TcpListener::bind(addresses[machine.index()])?,
+            addresses,
+            notices: Arc::new(|notice: &str| {
+                let _nobody_reading = writeln!(io::stdout(), "{notice}");
+            }),
+        }),
+        None => None,
+    };
     let options = Options {
         logs: arguments.logs,
         orders: TcpListener::bind((Ipv4Addr::LOCALHOST, arguments.port))?,
@@ -90,6 +134,7 @@ fn run(arguments: Arguments) -> Result<(), Box<dyn std::error::Error>> {
         trace: arguments
             .fingerprints
             .then(|| Box::new(io::stdout()) as Box<dyn Write + Send>),
+        cluster,
     };
     let server = Server::start(OsDisk, config, options)?;
     let mut out = io::stdout();
