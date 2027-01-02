@@ -255,8 +255,11 @@ async fn with_the_feed_away_nothing_is_priced() {
     assert_eq!(asha.settled(&body).await["order"]["filled"], 1);
 
     world.exchange.stop_feed(true);
+    let mut number = 2;
     eventually("unpriced", async || {
-        asha.order(&asha.now(3, "CCC", "buy", 1)).await.1["error"] == "prices_away"
+        number += 1;
+        let body = asha.now(number, "CCC", "buy", 1);
+        asha.order(&body).await.1["error"] == "prices_away"
     })
     .await;
     assert_eq!(asha.me().await["exchange"], "ready");
