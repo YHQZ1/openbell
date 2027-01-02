@@ -636,14 +636,8 @@ fn a_machine_with_another_setup_is_refused_and_says_why() {
     assert!(machines.machine(2).states().is_empty());
 }
 
-#[test]
-fn a_folder_of_one_machine_of_three_is_not_run_alone() {
-    let mut machines = Machines::started();
-    machines.leader();
-    machines.kill(0);
-
-    let mut process = Process::new(BINARY)
-        .args(machines.homes[0].arguments())
+fn refused(process: &mut Process) -> String {
+    let mut process = process
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .spawn()
@@ -654,9 +648,18 @@ fn a_folder_of_one_machine_of_three_is_not_run_alone() {
     }
     let _already_gone = process.kill();
     let output = process.wait_with_output().unwrap();
-
     assert!(!output.status.success());
-    let said = String::from_utf8_lossy(&output.stderr);
+    String::from_utf8_lossy(&output.stderr).into_owned()
+}
+
+#[test]
+fn a_folder_of_one_machine_of_three_is_not_run_alone() {
+    let mut machines = Machines::started();
+    machines.leader();
+    machines.kill(0);
+
+    let said = refused(Process::new(BINARY).args(machines.homes[0].arguments()));
+
     assert!(said.contains("one of three machines"), "{said}");
 }
 
@@ -900,5 +903,43 @@ fn a_restart_between_the_new_day_being_committed_and_its_file_ends_in_the_new_da
     machines.agree(&[0, 1, 2]);
     for home in &machines.homes {
         wait_for_file(&home.logs().join("20270105.log"));
+    }
+}
+
+#[test]
+fn a_machine_that_lost_a_folder_one_machine_began_says_to_copy_it_and_never_drifts() {
+    let mut machines = Machines::new();
+    let alone = machines.homes[0].start();
+    let client = Client::join(alone.orders, USERS[0], 1);
+    let mut orders = Orders::default();
+    orders.trade(&client, 10);
+    drop(client);
+    drop(alone);
+    for index in 1..3 {
+        fs::copy(machines.homes[0].log(), machines.homes[index].log()).unwrap();
+    }
+    for index in 0..3 {
+        machines.start(index);
+    }
+    orders.finish(&machines, &[0, 1, 2]);
+    machines.agree(&[0, 1, 2]);
+    let harmed = a_follower(&machines);
+    machines.kill(harmed);
+    let logs = machines.homes[harmed].logs();
+    fs::remove_dir_all(&logs).unwrap();
+    fs::create_dir(&logs).unwrap();
+
+    let output = refused(&mut machines.process(harmed));
+
+    assert!(
+        output.contains("copy a healthy machine's folder"),
+        "{output}"
+    );
+    for entry in fs::read_dir(machines.homes[harmed].logs()).unwrap() {
+        let name = entry.unwrap().file_name();
+        assert!(
+            name != "20270104.log",
+            "it began the day without its opening"
+        );
     }
 }

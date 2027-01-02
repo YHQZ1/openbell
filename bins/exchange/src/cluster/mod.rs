@@ -454,7 +454,7 @@ impl Driver {
                             let (day, entries) = received.take().ok_or_else(|| {
                                 Error::Cluster("a batch to save came with no entries".into())
                             })?;
-                            self.take_the_day_of_the_first_batch(batch.first, day)?;
+                            self.take_the_day_of_the_first_batch(batch.first, day, &entries)?;
                             (day, entries)
                         }
                     };
@@ -509,12 +509,28 @@ impl Driver {
         (self.notices)(&format!("not leading, term {}", self.raft.term()));
     }
 
-    fn take_the_day_of_the_first_batch(&mut self, first: u64, day: u32) -> Result<(), Error> {
+    fn take_the_day_of_the_first_batch(
+        &mut self,
+        first: u64,
+        day: u32,
+        entries: &[peer::Entry],
+    ) -> Result<(), Error> {
         let Some(day) = Day::numbered(day) else {
             return Ok(());
         };
         if first != 1 || self.applied != 0 || day <= self.book.today.day {
             return Ok(());
+        }
+        let begins_with_the_setup = self.setup.first().is_none_or(|&first| {
+            entries
+                .first()
+                .is_some_and(|entry| entry.bytes == Entry::Command(first).encode())
+        });
+        if !begins_with_the_setup {
+            return Err(Error::Cluster(format!(
+                "the log began on {day}, on one machine, with an opening that is never sent: \
+                 copy a healthy machine's folder to this one"
+            )));
         }
         self.ask(Job::FirstDay(day))?;
         self.book = Book::new(day, &self.accounts);

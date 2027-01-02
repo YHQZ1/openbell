@@ -560,7 +560,7 @@ fn a_follower_with_an_empty_log_takes_the_day_of_the_first_batch() {
         Frame::Raft {
             message: append(1, 0, 1, 0),
             day: 20_270_103,
-            entries: orders(at(NOON), &[1]),
+            entries: opening(at(NOON))[..1].to_vec(),
         },
     ));
     rig.turn().unwrap();

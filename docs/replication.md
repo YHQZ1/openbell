@@ -73,6 +73,8 @@ A brand-new set needs all three running to elect its first leader, because none 
 
 Stop the exchange, copy its whole log folder to all three machines, and start them. Each starts as unsure, because there is no ballot, and they agree among themselves.
 
+That first file's opening holds the accounts and deposits, and openings are never sent. So if one of the three later loses its whole folder, it stops and asks for a healthy machine's folder to be copied to it. A set that began as three has no such opening and fills an empty folder by itself.
+
 Files from before log version 2 number their messages from 1 in every file, so they cannot be chained to the ones after them. A machine that needs messages from such a day cannot be sent them, and the leader says so: copy a healthy machine's folder to it.
 
 Running a shared folder on one machine again is refused, because it would add messages the other two never saw. Deleting the `ballot` file allows it, at the price of leaving the other two behind for good.
