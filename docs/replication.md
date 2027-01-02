@@ -91,7 +91,7 @@ A client starts with the machine that last let it in. After a full round with no
 | Silence before giving a connection up | 10 s, web 5 s | 3 s |
 | After a silent connection | Try it again | Try the next first |
 
-The shorter limits are for a **frozen** leader, which accepts connections and says nothing. The others elect a new leader in under a second, but a client only learns of it after 3 seconds of silence. In the test that freezes the leader, the next click is answered about 4 seconds later. A killed leader closes its connections, and the next click is answered in under a second.
+The shorter limits are for a **frozen** leader, which accepts connections and says nothing. The others elect a new leader in under a second, but a client only learns of it after 3 seconds of silence. In the test that freezes the leader, the next click is answered about 3 seconds later. A killed leader closes its connections, and the next click is answered in under a second.
 
 A leader that wakes up may not yet know it has been replaced, and be behind what the client has read. With several addresses, a machine that is on an earlier day or shorter than what was received is passed over for up to 5 seconds before it counts as lost messages.
 
